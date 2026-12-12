@@ -12,6 +12,9 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var end: Double = 0
     @Published var thumbnails: [NSImage] = []
     @Published var markers: [Double] = []
+    @Published var width = 0
+    @Published var height = 0
+    @Published var fps = 0.0
     @Published var loadError: String?
     init(url: URL) { self.url = url }
     var name: String { url.lastPathComponent }
@@ -28,6 +31,13 @@ final class TrimModel: ObservableObject {
     @Published var progress: Double = 0
     @Published var status = "Open one or more videos to trim."
     @Published var lastOutput: URL?
+    // Compress MP4
+    @Published var compressTargetMB = CompressSettings.defaultTargetMB
+    @Published var compressAuto = true
+    @Published var manualSide = 1280
+    @Published var manualFPS = ""          // blank = keep source rate
+    @Published var compressAudio = true
+    private var ffmpeg: Process?
     let player = AVPlayer()
     var log: SessionLog?
     private var timeObserver: Any?
@@ -90,6 +100,9 @@ final class TrimModel: ObservableObject {
             let tracks = try await asset.loadTracks(withMediaType: .video)
             guard !tracks.isEmpty else { throw VBError(message: "No video track macOS can read.") }
             item.duration = d; item.start = 0; item.end = d
+            let (natural, transform, rate) = try await tracks[0].load(.naturalSize, .preferredTransform, .nominalFrameRate)
+            let oriented = CGRect(origin: .zero, size: natural).applying(transform)
+            item.width = Int(abs(oriented.width).rounded()); item.height = Int(abs(oriented.height).rounded()); item.fps = Double(rate)
             if item.id == selectedID { status = "\(item.name) · \(TimeFormat.string(d))" }
             let gen = AVAssetImageGenerator(asset: asset)
             gen.appliesPreferredTrackTransform = true
@@ -200,6 +213,97 @@ final class TrimModel: ObservableObject {
         }
     }
 
+    // MARK: Compress
+
+    func compressSettings(for item: TrimItem) -> CompressSettings {
+        var c = CompressSettings()
+        c.targetMB = compressTargetMB
+        c.includeAudio = compressAudio
+        c.maxSide = manualSide
+        c.fps = Double(manualFPS.trimmingCharacters(in: .whitespaces))
+        return c
+    }
+
+    /// The size and frame rate that will be used, plus any problem or warning.
+    func compressSummary(for item: TrimItem) -> (side: Int, fps: Double?, text: String, problem: String?) {
+        let clip = item.length
+        let c = compressSettings(for: item)
+        let srcMax = max(item.width, item.height)
+        if compressAuto {
+            var auto = c; auto.fps = nil
+            if let p = auto.problem(clipSeconds: clip) { return (0, nil, p, p) }
+            let plan = AutoPlan.choose(width: item.width, height: item.height, sourceFPS: item.fps, clipSeconds: clip, settings: auto)
+            let keepFPS = item.fps > 0 && plan.fps >= min(item.fps, 30) - 0.01 && item.fps <= 30
+            var text = "Auto: " + plan.description
+            if !plan.meetsQualityTarget { text += ". The target is small for this length; trim more or raise it." }
+            return (plan.maxSide, keepFPS ? nil : plan.fps, text, nil)
+        }
+        if manualFPS.trimmingCharacters(in: .whitespaces).isEmpty == false && c.fps == nil {
+            return (0, nil, "Frame rate must be a number, or blank to keep it", "bad fps")
+        }
+        if let p = c.problem(clipSeconds: clip) { return (0, nil, p, p) }
+        let side = srcMax > 0 ? min(manualSide, srcMax) : manualSide          // never upscale
+        let fps = c.fps.map { item.fps > 0 ? min($0, item.fps) : $0 }          // never raise the frame rate
+        var text = String(format: "%d px long side, %@, about %.1f Mbps video", side,
+                          fps.map { String(format: "%g fps", $0) } ?? "source frame rate", c.videoBitrate(clipSeconds: clip) / 1e6)
+        if let w = c.qualityWarning(clipSeconds: clip) { text += ". " + w }
+        return (side, fps, text, nil)
+    }
+
+    func compress() {
+        guard !busy, let item = selected, item.duration > 0 else { return }
+        guard let ffmpegPath = Tools.find("ffmpeg") else { status = "ffmpeg not found. Install it with: brew install ffmpeg"; return }
+        let summary = compressSummary(for: item)
+        if let p = summary.problem { status = p; return }
+        player.pause()
+        let clip = item.length
+        let settings = compressSettings(for: item)
+        let dir = Self.outputFolder(for: item.url)
+        let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " compressed", in: dir) + ".mp4")
+        let args = CompressCommand.arguments(input: item.url, output: out, start: item.start, clipSeconds: clip,
+                                             maxSide: summary.side, fps: summary.fps,
+                                             bitrate: settings.videoBitrate(clipSeconds: clip), includeAudio: settings.includeAudio)
+        log?.add("Compress \(item.name) to \(compressTargetMB) MB: \(summary.text)")
+        run(label: "Compressing") { [weak self] in
+            try await self?.runFFmpeg(ffmpegPath, args, clipSeconds: clip, output: out)
+            let bytes = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? 0
+            await MainActor.run { self?.log?.add(String(format: "Compressed size %.2f MB (target %.1f MB)", Double(bytes) / 1_048_576, self?.compressTargetMB ?? 0)) }
+            return [out]
+        }
+    }
+
+    private func runFFmpeg(_ path: String, _ args: [String], clipSeconds: Double, output: URL) async throws {
+        if cancelled { throw CancellationError() }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path); p.arguments = args
+        let out = Pipe(), err = Pipe(); p.standardOutput = out; p.standardError = err
+        let errBuf = ErrBuffer()
+        out.fileHandleForReading.readabilityHandler = { [weak self] h in
+            guard let s = String(data: h.availableData, encoding: .utf8) else { return }
+            for line in s.split(separator: "\n") where line.hasPrefix("out_time_us=") {
+                if let us = Double(line.dropFirst(12)), clipSeconds > 0 {
+                    let v = min(1, max(0, us / 1e6 / clipSeconds))
+                    Task { @MainActor in self?.progress = v }
+                }
+            }
+        }
+        err.fileHandleForReading.readabilityHandler = { h in
+            if let s = String(data: h.availableData, encoding: .utf8) { errBuf.append(s) }
+        }
+        ffmpeg = p
+        let code: Int32 = try await withCheckedThrowingContinuation { c in
+            p.terminationHandler = { c.resume(returning: $0.terminationStatus) }
+            do { try p.run() } catch { c.resume(throwing: error) }
+        }
+        out.fileHandleForReading.readabilityHandler = nil; err.fileHandleForReading.readabilityHandler = nil
+        ffmpeg = nil
+        if cancelled { try? FileManager.default.removeItem(at: output); throw CancellationError() }
+        guard code == 0 else {
+            try? FileManager.default.removeItem(at: output)
+            throw VBError(message: "ffmpeg stopped (\(code)). \(String(errBuf.text.suffix(300)))")
+        }
+    }
+
     // MARK: Markers and split
 
     func addMarker() {
@@ -302,7 +406,7 @@ final class TrimModel: ObservableObject {
         }
     }
 
-    func cancel() { cancelled = true; exportSession?.cancelExport(); work?.cancel() }
+    func cancel() { cancelled = true; exportSession?.cancelExport(); ffmpeg?.terminate(); work?.cancel() }
 
     func move(from: IndexSet, to: Int) { items.move(fromOffsets: from, toOffset: to) }
 

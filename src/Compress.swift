@@ -1,0 +1,94 @@
+import Foundation
+
+/// Ported from the Android app's core (CompressSettings.kt / AutoPlan.kt) so both apps size files the same way.
+struct CompressSettings {
+    var targetMB: Double = CompressSettings.defaultTargetMB
+    var maxSide: Int = 1280
+    var fps: Double? = nil          // nil = keep the source rate
+    var includeAudio = true         // mono AAC 64 kbps when on
+
+    static let defaultTargetMB = 9.5
+    static let audioBPS = 64_000.0
+    static let minVideoBPS = 100_000.0
+    static let sizeHeadroom = 0.92
+
+    /// Video bitrate (bits/s) that should land the whole file at about targetMB, with headroom.
+    func videoBitrate(clipSeconds clip: Double) -> Double {
+        guard clip > 0 else { return Self.minVideoBPS }
+        let totalBits = targetMB * 1024 * 1024 * 8 * Self.sizeHeadroom
+        return max(Self.minVideoBPS, totalBits / clip - (includeAudio ? Self.audioBPS : 0))
+    }
+
+    func problem(clipSeconds: Double) -> String? {
+        if !targetMB.isFinite || targetMB < 0.5 || targetMB > 500 { return "Target size must be between 0.5 and 500 MB" }
+        if maxSide < 240 || maxSide > 4096 { return "Longest side must be between 240 and 4096 px" }
+        if let f = fps, !f.isFinite || f < 1 || f > 60 { return "Frame rate must be between 1 and 60, or blank to keep it" }
+        if clipSeconds < 0.5 { return "The clip would be shorter than half a second" }
+        return nil
+    }
+
+    func qualityWarning(clipSeconds: Double) -> String? {
+        let pps = Double(maxSide) * (Double(maxSide) * 9 / 16) * (fps ?? 30)
+        return videoBitrate(clipSeconds: clipSeconds) / pps < 0.03
+            ? "Very low bitrate for this size. Trim more, lower the resolution or raise the target." : nil
+    }
+}
+
+struct CompressPlan {
+    let maxSide: Int
+    let fps: Double
+    let videoBitrate: Double
+    let meetsQualityTarget: Bool
+
+    var description: String {
+        let f = fps == fps.rounded() ? String(Int(fps)) : String(format: "%.1f", fps)
+        return String(format: "%d px long side at %@ fps, about %.1f Mbps video", maxSide, f, videoBitrate / 1e6)
+    }
+}
+
+/// Picks the highest resolution, and the highest frame rate that still leaves enough bits per pixel.
+/// Sharpness beats smoothness: frame rate drops (to 15) before resolution does. Never upscales.
+enum AutoPlan {
+    static let ladder = [3840, 2560, 1920, 1280, 960, 854, 640, 480]
+    static let bppX264 = 0.08
+
+    static func choose(width: Int, height: Int, sourceFPS: Double, clipSeconds: Double,
+                       settings: CompressSettings, bpp: Double = bppX264) -> CompressPlan {
+        let bitrate = settings.videoBitrate(clipSeconds: clipSeconds)
+        let w = width > 0 && height > 0 ? width : 1280, h = width > 0 && height > 0 ? height : 720
+        let srcMax = max(w, h)
+        let ratio = Double(min(w, h)) / Double(srcMax)
+        let top = min(srcMax, ladder[0])
+        let rungs = (ladder.filter { $0 < top } + [top]).sorted(by: >)
+        let srcFps = (1.0...120.0).contains(sourceFPS) ? sourceFPS : 30
+        let topFps = min(srcFps, 30)
+        var fpsOptions: [Double] = []
+        for f in [topFps, 24, 15] where f <= topFps + 1e-9 && !fpsOptions.contains(f) { fpsOptions.append(f) }
+        for rung in rungs {
+            let pixels = Double(rung) * (Double(rung) * ratio).rounded()
+            for f in fpsOptions where bitrate / (pixels * f) >= bpp {
+                return CompressPlan(maxSide: rung, fps: f, videoBitrate: bitrate, meetsQualityTarget: true)
+            }
+        }
+        return CompressPlan(maxSide: rungs.last!, fps: fpsOptions.last!, videoBitrate: bitrate, meetsQualityTarget: false)
+    }
+}
+
+enum CompressCommand {
+    /// ffmpeg arguments matching the Android app's encoder settings (libx264 veryfast, capped VBR, mono AAC).
+    static func arguments(input: URL, output: URL, start: Double, clipSeconds: Double,
+                          maxSide: Int, fps: Double?, bitrate: Double, includeAudio: Bool) -> [String] {
+        var filter = "scale=w=\(maxSide):h=\(maxSide):force_original_aspect_ratio=decrease:force_divisible_by=2"
+        if let fps { filter += String(format: ",fps=%.3f", fps) }
+        let b = Int(bitrate)
+        var args = ["-hide_banner", "-loglevel", "warning", "-nostdin", "-y"]
+        if start > 0 { args += ["-ss", String(format: "%.3f", start)] }
+        args += ["-i", input.path, "-t", String(format: "%.3f", clipSeconds), "-map", "0:v:0"]
+        if includeAudio { args += ["-map", "0:a:0?"] }
+        args += ["-vf", filter, "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
+                 "-b:v", "\(b)", "-maxrate", "\(b * 3 / 2)", "-bufsize", "\(b * 2)"]
+        args += includeAudio ? ["-c:a", "aac", "-b:a", "64k", "-ac", "1"] : ["-an"]
+        args += ["-movflags", "+faststart", "-progress", "pipe:1", output.path]
+        return args
+    }
+}

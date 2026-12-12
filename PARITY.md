@@ -14,7 +14,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 
 ## Mac still needs (exists on Android)
 - [ ] Transcript from a link's captions (YouTube direct request, yt-dlp fallback, timestamps toggle)
-- [ ] Compress MP4 to a size target (Auto planning, manual resolution/FPS, mono audio)
+- [ ] Compress MP4 to a size target — built on Mac 2026-12-12, awaiting confirmation
 - [ ] Frames PDF (timestamped, split at 100 pages / 28 MB)
 - [ ] Batch export queue with per-item results
 - [ ] In-app yt-dlp update; app self-update via GitHub releases

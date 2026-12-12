@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Compress MP4 (Trim & Prepare): shrinks the trimmed range to an editable MB target (default 9.5). Auto picks resolution and frame rate (lowers frame rate before resolution, never upscales); Manual sets longest side and an FPS cap that never raises the source rate; optional mono audio. Same planner and libx264 settings as the Android app. Needs ffmpeg (Homebrew).
+- Tested here on a 30 s 1080p30 test video: 2 MB target gave 1.82 MB (960×540, 15 fps), 9.5 MB target gave 8.76 MB (1280×720, 30 fps), both with mono AAC. Not yet tested: the Compress UI.
+
 ## 0.5.0 - 2026-12-12
 - Combine: joins every queued video in queue order, each cut to its own trim range, into one MP4. Mixed sizes/orientations are scaled to fit the first video's frame with black bars; videos without sound stay silent. Queue can be reordered by dragging or Move up/down.
 - Split at markers: Add marker (M) at the playhead, markers shown on the strip (click to jump, right-click to remove), Split saves one MP4 per section inside the trim range as "name part N.mp4". Markers within 0.1 s of a cut are ignored.

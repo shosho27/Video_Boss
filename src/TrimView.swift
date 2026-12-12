@@ -125,6 +125,7 @@ private struct ItemEditor: View {
                 Spacer()
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
             }
+            CompressPanel(item: item, model: model)
             if model.busy { ProgressView(value: model.progress) }
             Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }.padding(10)
@@ -207,5 +208,41 @@ private struct TimeEditor: View {
         }
         .onAppear { text = TimeFormat.string(value) }
         .onChange(of: value) { _, v in if !focused { text = TimeFormat.string(v) } }
+    }
+}
+
+private struct CompressPanel: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+    private let sides = [3840, 2560, 1920, 1280, 960, 854, 640, 480]
+
+    var body: some View {
+        let summary = model.compressSummary(for: item)
+        GroupBox("Compress MP4") {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text("Target")
+                    TextField("", value: $model.compressTargetMB, format: .number.precision(.fractionLength(0...2)))
+                        .frame(width: 60).multilineTextAlignment(.trailing)
+                    Text("MB")
+                    Picker("", selection: $model.compressAuto) { Text("Auto").tag(true); Text("Manual").tag(false) }
+                        .pickerStyle(.segmented).frame(width: 150).labelsHidden()
+                    Toggle("Audio (mono)", isOn: $model.compressAudio)
+                    Spacer()
+                    Button("Compress MP4") { model.compress() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
+                }
+                if !model.compressAuto {
+                    HStack(spacing: 10) {
+                        Picker("Longest side", selection: $model.manualSide) { ForEach(sides, id: \.self) { Text("\($0) px").tag($0) } }
+                            .frame(width: 200)
+                        Text("FPS cap")
+                        TextField("keep", text: $model.manualFPS).frame(width: 50)
+                    }
+                }
+                Text(summary.text).font(.caption).foregroundStyle(summary.problem == nil ? Color.secondary : Color.red)
+                Text("Uses the trimmed range. Source \(item.width)×\(item.height), \(item.fps > 0 ? String(format: "%g fps", (item.fps * 100).rounded() / 100) : "unknown fps").")
+                    .font(.caption).foregroundStyle(.tertiary)
+            }.padding(4)
+        }
     }
 }
