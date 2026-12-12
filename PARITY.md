@@ -11,7 +11,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [x] Download → Transcribe hand-off button — confirmed on Android 0.5.0 2026-12-12
 - [x] Save frame: save the frame under the playhead as a full-resolution PNG/JPEG. — confirmed on Android 0.6.1 2026-12-12 (PNG)
 - [ ] Frames as PNG/JPEG images with Full quality instead of PDF, if Shane wants Android to match.
-- [ ] Compress recommendations: Small (480p24) / Good (720p30) / Sharp (1080p30) buttons with the MB each needs for the trim. — built on Android 0.6.2, not yet tried on the phone
+- [x] Compress recommendations: Small (480p24) / Good (720p30) / Sharp (1080p30) buttons with the MB each needs for the trim. — confirmed on Android 0.6.2 2026-12-12
 - [ ] Prefer H.264 + AAC when downloading (Mac change; check what Android currently picks).
 - [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
 
