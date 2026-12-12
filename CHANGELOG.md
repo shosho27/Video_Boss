@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.14.1 - 2026-12-12
+- First public release: the repository is public (Shane approved 2026-12-12), so Check for Updates can see releases.
 - Preparing the public release: GPLv3 LICENSE; README rewritten for people installing or building the app; whisper-cli is now built from whisper.cpp's official v1.9.2 source (checked by SHA-256, Scripts/build_whisper.sh) instead of being copied from another local project, so anyone can build Video Boss from this repository.
 - Tested here: the build compiled whisper-cli from source (about 45 s), it links only macOS's own libraries, and it transcribed 30 s of the All-In episode correctly.
 
