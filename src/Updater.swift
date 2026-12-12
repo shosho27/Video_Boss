@@ -3,11 +3,19 @@ import AppKit
 import CryptoKit
 
 enum Net {
+    /// macOS blocks plain http (App Transport Security), and many podcast pages and feeds still say http://.
+    /// Their hosts serve https too, so ask for that instead, including on redirects.
+    static func secure(_ u: URL) -> URL {
+        guard u.scheme?.lowercased() == "http", var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u }
+        c.scheme = "https"; return c.url ?? u
+    }
+    static let session = URLSession(configuration: .default, delegate: SecureRedirects(), delegateQueue: nil)
+
     static func get(_ url: String) async throws -> Data {
-        guard let u = URL(string: url) else { throw VBError(message: "Bad address: \(url)") }
-        var req = URLRequest(url: u, timeoutInterval: 30)
+        guard let raw = URL(string: url) else { throw VBError(message: "Bad address: \(url)") }
+        var req = URLRequest(url: secure(raw), timeoutInterval: 30)
         req.setValue("VideoBoss", forHTTPHeaderField: "User-Agent")   // Spotify's page has the show name only without a browser identity
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw VBError(message: "Server answered \(code) for \(URL(string: url)?.lastPathComponent ?? url)") }
         return data
@@ -16,12 +24,19 @@ enum Net {
     static func download(_ url: String) async throws -> URL {
         var req = URLRequest(url: URL(string: url)!, timeoutInterval: 60)
         req.setValue("VideoBoss", forHTTPHeaderField: "User-Agent")
-        let (tmp, resp) = try await URLSession.shared.download(for: req)
+        let (tmp, resp) = try await session.download(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw VBError(message: "Server answered \(code) for \(URL(string: url)?.lastPathComponent ?? url)") }
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.moveItem(at: tmp, to: dest)
         return dest
+    }
+
+    final class SecureRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            var r = request; if let u = r.url { r.url = Net.secure(u) }; completionHandler(r)
+        }
     }
 
     static func sha256(_ file: URL) throws -> String {

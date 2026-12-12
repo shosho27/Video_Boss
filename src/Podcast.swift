@@ -88,6 +88,106 @@ enum PodcastResolver {
         return PodcastEpisode(show: show, title: item.title, audio: item.audio, date: item.date)
     }
 
+    // MARK: Any podcast web page (Libsyn, Podbean, Buzzsprout, show websites…)
+
+    enum PageResult { case episode(PodcastEpisode), show(name: String, items: [FeedItem]), nothing }
+
+    /// Reads a web page's code: an episode page names its audio file (for sharing on X/Facebook or in its player);
+    /// a show page names the show's RSS feed. Pages with neither are left to the video route.
+    static func inspectPage(_ link: String, log: @escaping @Sendable (String) -> Void) async throws -> PageResult {
+        guard let base = URL(string: link) else { return .nothing }
+        let html = String(decoding: try await Net.get(link).prefix(3_000_000), as: UTF8.self)
+        let tags = metaTags(html)
+        func meta(_ key: String) -> String? { tags[key.lowercased()].map(htmlDecode).flatMap { $0.isEmpty ? nil : $0 } }
+        let site = meta("og:site_name")
+        var title = meta("og:title") ?? match(#"(?is)<title[^>]*>(.*?)</title>"#, in: html).map(htmlDecode) ?? ""
+        let feedHref = rssLink(html).flatMap { URL(string: htmlDecode($0), relativeTo: base)?.absoluteURL }
+        var show = site ?? ""
+        var feed: (show: String, items: [FeedItem])?
+        if let feedHref {
+            do { feed = try await FeedParser.feed(at: feedHref) } catch { log("Podcast page: feed failed (\(error.localizedDescription))") }
+            if let f = feed, !f.show.isEmpty { show = f.show }
+            log("Podcast page: feed \(feedHref) (\(feed?.items.count ?? 0) episodes)")
+        }
+        // "Show: Episode" or "Episode | Show" titles: keep just the episode.
+        for sep in [": ", " | ", " - ", " – "] where !show.isEmpty {
+            if title.hasPrefix(show + sep) { title = String(title.dropFirst(show.count + sep.count)) }
+            if title.hasSuffix(sep + show) { title = String(title.dropLast(show.count + sep.count)) }
+        }
+        title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isShowPage = title.isEmpty || norm(title) == norm(show)
+
+        if !isShowPage, let audio = pageAudio(html, tags: tags, base: base) {
+            log("Podcast page: episode \"\(title)\" audio \(audio.absoluteString)")
+            let date = feed.flatMap { bestMatch(title: title, date: nil, in: $0.items) }?.date
+            return .episode(PodcastEpisode(show: show, title: title, audio: audio, date: date))
+        }
+        guard let f = feed, !f.items.isEmpty else { return .nothing }
+        if !isShowPage, let item = f.items.first(where: { norm($0.title) == norm(title) }) {
+            log("Podcast page: found \"\(item.title)\" in the feed")
+            return .episode(PodcastEpisode(show: show, title: item.title, audio: item.audio, date: item.date))
+        }
+        return .show(name: show.isEmpty ? (base.host ?? "Podcast") : show, items: f.items)
+    }
+
+    /// Every <meta> tag's property/name → content, lowercased keys.
+    static func metaTags(_ html: String) -> [String: String] {
+        var out: [String: String] = [:]
+        guard let re = try? NSRegularExpression(pattern: #"(?is)<meta\s[^>]*>"#) else { return out }
+        for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let r = Range(m.range, in: html) else { continue }
+            let tag = String(html[r]); let a = attributes(tag)
+            if let key = (a["property"] ?? a["name"])?.lowercased(), let content = a["content"], out[key] == nil { out[key] = content }
+        }
+        return out
+    }
+
+    static func attributes(_ tag: String) -> [String: String] {
+        var a: [String: String] = [:]
+        guard let re = try? NSRegularExpression(pattern: #"([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#) else { return a }
+        for m in re.matches(in: tag, range: NSRange(tag.startIndex..., in: tag)) {
+            guard let k = Range(m.range(at: 1), in: tag) else { continue }
+            let v = Range(m.range(at: 2), in: tag) ?? Range(m.range(at: 3), in: tag)
+            a[tag[k].lowercased()] = v.map { String(tag[$0]) } ?? ""
+        }
+        return a
+    }
+
+    /// <link rel="alternate" type="application/rss+xml" href="…">
+    static func rssLink(_ html: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: #"(?is)<link\s[^>]*>"#) else { return nil }
+        for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let r = Range(m.range, in: html) else { continue }
+            let a = attributes(String(html[r]))
+            if (a["type"] ?? "").lowercased().contains("rss+xml"), let href = a["href"] { return href }
+        }
+        return nil
+    }
+
+    /// The episode's audio: share tags first, then the page's own player, then any link to an audio file.
+    static func pageAudio(_ html: String, tags: [String: String], base: URL) -> URL? {
+        func url(_ s: String?) -> URL? {
+            guard let s = s.map(htmlDecode), !s.isEmpty, let u = URL(string: s, relativeTo: base)?.absoluteURL,
+                  u.scheme?.hasPrefix("http") == true else { return nil }
+            return u
+        }
+        func isAudio(_ u: URL) -> Bool { audioExtensions.contains(u.pathExtension.lowercased()) }
+        if let u = url(tags["twitter:player:stream"]),
+           isAudio(u) || (tags["twitter:player:stream:content_type"] ?? "").lowercased().hasPrefix("audio") { return u }
+        for key in ["og:audio:secure_url", "og:audio:url", "og:audio"] { if let u = url(tags[key]) { return u } }
+        if let re = try? NSRegularExpression(pattern: #"(?is)<(?:audio|source)\s[^>]*>"#) {
+            for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+                guard let r = Range(m.range, in: html) else { continue }
+                if let u = url(attributes(String(html[r]))["src"]), isAudio(u) { return u }
+            }
+        }
+        if let re = try? NSRegularExpression(pattern: #"https?://[^\s"'<>]+\.(?:mp3|m4a|aac)(?:\?[^\s"'<>]*)?"#, options: .caseInsensitive),
+           let m = re.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)), let r = Range(m.range, in: html) {
+            return url(String(html[r]))
+        }
+        return nil
+    }
+
     // MARK: Matching
 
     static func norm(_ s: String) -> String {
@@ -119,13 +219,16 @@ struct FeedItem { let title: String; let audio: URL; let date: Date? }
 /// Reads <item> title, pubDate and enclosure from an RSS feed.
 final class FeedParser: NSObject, XMLParserDelegate {
     private var items: [FeedItem] = []
-    private var inItem = false, text = "", title = "", pub = "", audio: URL?
+    private var inItem = false, text = "", title = "", pub = "", audio: URL?, channel = ""
 
-    static func items(at url: URL) async throws -> [FeedItem] {
+    static func items(at url: URL) async throws -> [FeedItem] { try await feed(at: url).items }
+
+    /// The show's name and its episodes that have audio.
+    static func feed(at url: URL) async throws -> (show: String, items: [FeedItem]) {
         let data = try await Net.get(url.absoluteString)
         let p = FeedParser(); let x = XMLParser(data: data); x.delegate = p
         guard x.parse() || !p.items.isEmpty else { throw VBError(message: "Couldn't read the podcast feed.") }
-        return p.items
+        return (p.channel, p.items)
     }
 
     private static let rfc822: DateFormatter = {
@@ -140,6 +243,7 @@ final class FeedParser: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
     func parser(_ parser: XMLParser, foundCDATA data: Data) { text += String(decoding: data, as: UTF8.self) }
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        if !inItem, name == "title", channel.isEmpty { channel = text.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard inItem else { return }
         switch name {
         case "title" where title.isEmpty: title = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -162,11 +266,11 @@ enum PodcastDownload {
         var name = String(base), n = 2
         while FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(name).\(ext)").path) { name = "\(base) \(n)"; n += 1 }
         let dest = folder.appendingPathComponent("\(name).\(ext)")
-        var req = URLRequest(url: ep.audio, timeoutInterval: 60)
+        var req = URLRequest(url: Net.secure(ep.audio), timeoutInterval: 60)
         req.setValue("VideoBoss", forHTTPHeaderField: "User-Agent")
         let tmp: URL = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { c in
-                let task = URLSession.shared.downloadTask(with: req) { file, resp, err in
+                let task = Net.session.downloadTask(with: req) { file, resp, err in
                     if let err { c.resume(throwing: err); return }
                     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                     guard let file, (200..<300).contains(code) else { c.resume(throwing: VBError(message: "The podcast server answered \(code).")); return }

@@ -47,21 +47,63 @@ final class TranscriptModel: ObservableObject {
     }
     var hasResult: Bool { !plain.isEmpty || !captions.isEmpty }
 
+    // Episodes of a show page, for the picker
+    @Published var episodes: [FeedItem] = []
+    @Published var showName = ""
+
     /// The link box: podcast episodes are downloaded and transcribed with Whisper; videos use their captions.
+    /// Other web pages are checked first for a podcast episode's audio or a show's feed.
     func getTranscript() {
         let url = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        if PodcastResolver.isPodcastLink(url) { transcribePodcast(url) } else { getCaptions() }
+        guard !busy else { return }
+        episodes = []; showName = ""
+        if PodcastResolver.isPodcastLink(url) {
+            transcribeEpisode(label: url) { log in try await PodcastResolver.resolve(url, log: log) }
+        } else if Captions.isYouTube(url) || URL(string: url)?.scheme?.hasPrefix("http") != true {
+            getCaptions()
+        } else {
+            checkPage(url)
+        }
+    }
+
+    /// Looks in a web page for a podcast episode (its audio file) or a show (its feed); otherwise uses the video route.
+    private func checkPage(_ url: String) {
+        busy = true; progress = nil; srt = ""; plain = ""; captions = []
+        status = "Reading the page…"; log?.add("Link: \(url)")
+        work = Task { [weak self] in
+            var result = PodcastResolver.PageResult.nothing
+            do { result = try await PodcastResolver.inspectPage(url) { msg in Task { @MainActor in self?.log?.add(msg) } } }
+            catch { self?.log?.add("Page check: \(error.localizedDescription)") }
+            guard let self, !Task.isCancelled else { self?.busy = false; self?.status = "Cancelled."; return }
+            self.busy = false
+            switch result {
+            case .episode(let ep):
+                self.transcribeEpisode(label: url) { _ in ep }
+            case .show(let name, let items):
+                self.showName = name; self.episodes = items
+                self.status = "\(name): \(items.count) episodes. Pick one to transcribe."
+                self.log?.add("Show page: \(name), \(items.count) episodes")
+            case .nothing:
+                self.getCaptions()
+            }
+        }
+    }
+
+    /// Transcribes one episode picked from a show's list.
+    func transcribe(_ item: FeedItem) {
+        let ep = PodcastEpisode(show: showName, title: item.title, audio: item.audio, date: item.date)
+        transcribeEpisode(label: item.title) { _ in ep }
     }
 
     /// Finds the episode's public audio, saves it in ~/Movies/Video Boss, then runs Whisper on it.
-    func transcribePodcast(_ url: String) {
+    func transcribeEpisode(label: String, resolve: @escaping (@escaping @Sendable (String) -> Void) async throws -> PodcastEpisode) {
         guard !busy else { return }
         busy = true; progress = nil; srt = ""; plain = ""; captions = []
-        status = "Finding the episode…"; log?.add("Podcast link: \(url)")
+        status = "Finding the episode…"; log?.add("Podcast: \(label)")
         let folder = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Video Boss", isDirectory: true)
         work = Task { [weak self] in
             do {
-                let ep = try await PodcastResolver.resolve(url) { msg in Task { @MainActor in self?.log?.add(msg) } }
+                let ep = try await resolve { msg in Task { @MainActor in self?.log?.add(msg) } }
                 self?.status = "Downloading \(ep.title)…"
                 let file = try await PodcastDownload.fetch(ep, to: folder) { p in
                     Task { @MainActor in self?.progress = p; self?.status = "Downloading \(ep.title)… \(Int(p * 100))%" }

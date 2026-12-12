@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (WIP)
+- Podcast web pages: paste a podcast's own web page (Libsyn, Buzzsprout, Podbean, show websites and so on) into the Transcript tab. An episode page is read for its audio file (the tag pages use for sharing on X and Facebook, or the page's player) and transcribed like a Spotify or Apple link. A show page lists the show's episodes from its RSS feed with dates and a filter box; click Transcribe on one. Pages with neither go to the video route (captions, then Whisper) as before.
+- Plain http:// podcast addresses (pages, feeds, audio and redirects) are now asked for over https, because macOS blocks plain http in apps.
+- Tested here: the All-In episode page Shane sent gave its MP3 (122 MB), saved as "All-In with Chamath, Jason, Sacks & Friedberg - Anthropic Captures Washington….mp3"; the All-In show page listed 450 episodes, and filtering "crowdstrike" left 2; a Buzzsprout show page (The Cal Newport Show) listed 476 episodes; Vimeo and TED pages were correctly left to the video route.
 - Transcript from a link now works for videos with no captions: when a link has none, Video Boss downloads just the audio with yt-dlp (M4A when offered) into ~/Movies/Video Boss and transcribes it with Whisper on this Mac. A transcript with no words now says "no speech found (only music or sounds)".
 - Tested here: YouTube "TEST VIDEO" (18 s, no captions of any kind): the app found no captions, saved TEST VIDEO.m4a (286 KB) and ran Whisper. The clip is only beeps, so there were no words, which is correct. Running it a second time reused the saved audio file (no duplicate) and showed the new message. Not tested: a no-caption video with real speech, and non-YouTube sites.
 

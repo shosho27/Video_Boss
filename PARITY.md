@@ -17,6 +17,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 
 - [ ] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — confirmed on Mac 2026-12-12
 - [ ] No-caption video links fall back to downloading the audio and running Whisper — new on Mac 2026-12-12, awaiting confirmation
+- [ ] Podcast web pages: episode page → its audio; show page → episode list from the RSS feed — new on Mac 2026-12-12, awaiting confirmation
 
 ## Mac still needs (exists on Android)
 - [x] Transcript from a link's captions — confirmed on Mac 2026-12-12
