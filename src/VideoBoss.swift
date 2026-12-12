@@ -14,12 +14,37 @@ final class AppState: ObservableObject {
     @Published var update: AppRelease?
     @Published var updating = false
 
+    @Published var checking = false
+    @Published var updateStatus = ""
+    @Published var ytdlpVersion: String?
+
     func checkForUpdate(log: SessionLog) async {
         do {
             update = try await AppUpdater.check()
-            log.add(update.map { "Update available: \($0.versionName)" } ?? "Video Boss is up to date")
+            updateStatus = update.map { "Video Boss \($0.versionName) is available" } ?? "Video Boss is up to date"
         } catch {
-            log.add("Update check skipped: \(error.localizedDescription)")
+            let msg = error.localizedDescription
+            updateStatus = msg.contains("404") ? "No Video Boss release published yet" : "Couldn't check for a new Video Boss"
+            log.add("Update check: \(msg)")
+        }
+        log.add(updateStatus)
+    }
+
+    func refreshYtdlpVersion() async { ytdlpVersion = await Task.detached { YtDlpUpdater.currentVersion() }.value }
+
+    /// One button: brings yt-dlp up to date, then looks for a newer Video Boss.
+    func checkAll(log: SessionLog) {
+        guard !checking else { return }
+        checking = true; updateStatus = "Updating yt-dlp…"
+        Task {
+            var parts: [String] = []
+            do { parts.append(try await YtDlpUpdater.update { m in Task { @MainActor in log.add(m) } }) }
+            catch { parts.append("yt-dlp update failed: \(error.localizedDescription)"); log.add(parts[0]) }
+            await refreshYtdlpVersion()
+            updateStatus = "Checking for a new Video Boss…"
+            await checkForUpdate(log: log)
+            updateStatus = (parts + [updateStatus]).joined(separator: " · ")
+            checking = false
         }
     }
 
@@ -55,10 +80,16 @@ struct ContentView: View {
                 Text("Video Boss").font(.title2.bold())
                 Text("v\(AppInfo.version)").foregroundStyle(.secondary)
                 Spacer()
+                if !app.updateStatus.isEmpty {
+                    Text(app.updateStatus).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
                 if let u = app.update {
-                    Button(app.updating ? "Updating…" : "Update to \(u.versionName)") { app.installUpdate(log: log) }
+                    Button(app.updating ? "Updating…" : "Install Video Boss \(u.versionName)") { app.installUpdate(log: log) }
                         .buttonStyle(.borderedProminent).disabled(app.updating)
                 }
+                Button(app.checking ? "Checking…" : "Check for Updates") { app.checkAll(log: log) }
+                    .disabled(app.checking || app.updating)
+                    .help("Updates the yt-dlp downloader and checks GitHub for a newer Video Boss")
             }.padding()
             TabView(selection: $app.tab) {
                 DownloadView()

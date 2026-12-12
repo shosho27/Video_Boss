@@ -4,23 +4,6 @@ struct DownloadView: View {
     @EnvironmentObject var log: SessionLog
     @EnvironmentObject var app: AppState
     @StateObject private var model = DownloadModel()
-    @State private var ytdlpVersion: String?
-    @State private var updatingYtdlp = false
-
-    private func updateYtdlp() {
-        updatingYtdlp = true; model.status = "Updating yt-dlp…"
-        Task {
-            do {
-                let msg = try await YtDlpUpdater.update { m in Task { @MainActor in log.add(m) } }
-                model.status = msg; log.add(msg)
-            } catch {
-                model.status = "yt-dlp update failed: \(error.localizedDescription)"; log.add(model.status)
-            }
-            ytdlpVersion = await Task.detached { YtDlpUpdater.currentVersion() }.value
-            await app.checkForUpdate(log: log)
-            updatingYtdlp = false
-        }
-    }
 
     var body: some View {
         Form {
@@ -43,10 +26,10 @@ struct DownloadView: View {
                 Button("Folder") { model.openFolder() }
             }
             HStack {
-                Text("yt-dlp \(ytdlpVersion ?? "not found")").font(.caption).foregroundStyle(.secondary)
+                Text("yt-dlp \(app.ytdlpVersion ?? "not found")").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(updatingYtdlp ? "Updating…" : "Update Downloader") { updateYtdlp() }
-                    .disabled(updatingYtdlp || model.isRunning).controlSize(.small)
+                Button(app.checking ? "Updating…" : "Update Downloader") { app.checkAll(log: log) }
+                    .disabled(app.checking || model.isRunning).controlSize(.small)
                     .help("Installs the latest checksum-verified yt-dlp from GitHub for this app, and checks for a newer Video Boss")
             }
             ProgressView(value: model.progress).opacity(model.isRunning || model.progress > 0 ? 1 : 0)
@@ -54,6 +37,6 @@ struct DownloadView: View {
         }
         .formStyle(.grouped).padding()
         .onAppear { model.log = log }
-        .task { ytdlpVersion = await Task.detached { YtDlpUpdater.currentVersion() }.value }
+        .task { await app.refreshYtdlpVersion() }
     }
 }
