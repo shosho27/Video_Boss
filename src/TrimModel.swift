@@ -11,6 +11,7 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var start: Double = 0
     @Published var end: Double = 0
     @Published var thumbnails: [NSImage] = []
+    @Published var markers: [Double] = []
     @Published var loadError: String?
     init(url: URL) { self.url = url }
     var name: String { url.lastPathComponent }
@@ -162,48 +163,155 @@ final class TrimModel: ObservableObject {
     func saveClip() {
         guard !busy, let item = selected, item.duration > 0 else { return }
         player.pause()
-        let source = item.url
-        let dir = Self.outputFolder(for: source)
-        let base = DownloadName.unique(source.deletingPathExtension().lastPathComponent + " clip", in: dir)
-        let out = dir.appendingPathComponent(base + ".mp4")
-        let range = CMTimeRange(start: CMTime(seconds: item.start, preferredTimescale: 600),
-                                end: CMTime(seconds: item.end, preferredTimescale: 600))
-        guard let session = AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetHighestQuality) else {
-            status = "This video can't be exported by macOS."; return
-        }
-        session.timeRange = range
-        session.outputURL = out
-        session.outputFileType = .mp4
-        session.shouldOptimizeForNetworkUse = true
-        exportSession = session; cancelled = false; busy = true; progress = 0
-        status = "Saving clip…"
-        log?.add("Save clip \(TimeFormat.string(item.start))–\(TimeFormat.string(item.end)) of \(item.name) → \(out.lastPathComponent)")
-
-        Task {
-            let poll = Task { @MainActor in
-                while !Task.isCancelled { progress = Double(session.progress); try? await Task.sleep(nanoseconds: 200_000_000) }
+        let dir = Self.outputFolder(for: item.url)
+        let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " clip", in: dir) + ".mp4")
+        log?.add("Save clip \(TimeFormat.string(item.start))–\(TimeFormat.string(item.end)) of \(item.name)")
+        let range = Self.timeRange(item.start, item.end)
+        run(label: "Saving clip") { [weak self] in
+            guard let session = AVAssetExportSession(asset: AVURLAsset(url: item.url), presetName: AVAssetExportPresetHighestQuality) else {
+                throw VBError(message: "This video can't be exported by macOS.")
             }
-            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-                session.exportAsynchronously { c.resume() }
-            }
-            poll.cancel()
-            busy = false; exportSession = nil
-            switch session.status {
-            case .completed:
-                progress = 1; lastOutput = out
-                status = "Saved \(out.lastPathComponent)"; log?.add("Saved \(out.path)")
-            case .cancelled:
-                try? FileManager.default.removeItem(at: out)
-                status = "Cancelled."; log?.add("Save clip cancelled")
-            default:
-                try? FileManager.default.removeItem(at: out)
-                let msg = session.error?.localizedDescription ?? "unknown error"
-                status = "Save failed: \(msg)"; log?.add("Save clip failed: \(msg)")
-            }
+            session.timeRange = range
+            try await self?.export(session, to: out, part: 0, of: 1)
+            return [out]
         }
     }
 
-    func cancel() { cancelled = true; exportSession?.cancelExport() }
+    /// Joins every queued video, in queue order, each cut to its own range.
+    func combine() {
+        guard !busy, items.count >= 2 else { return }
+        guard items.allSatisfy({ $0.duration > 0 && $0.loadError == nil }) else {
+            status = "Wait for every video to load, or remove the ones that can't open."; return
+        }
+        player.pause()
+        let segments = items.map { Segment(url: $0.url, start: $0.start, end: $0.end) }
+        let first = items[0].url
+        let dir = Self.outputFolder(for: first)
+        let out = dir.appendingPathComponent(DownloadName.unique(first.deletingPathExtension().lastPathComponent + " combined", in: dir) + ".mp4")
+        log?.add("Combine \(segments.count) videos → \(out.lastPathComponent)")
+        run(label: "Combining \(segments.count) videos") { [weak self] in
+            let (comp, vc) = try await Combiner.build(segments)
+            guard let session = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetHighestQuality) else {
+                throw VBError(message: "macOS can't export the combined video.")
+            }
+            session.videoComposition = vc
+            try await self?.export(session, to: out, part: 0, of: 1)
+            return [out]
+        }
+    }
+
+    // MARK: Markers and split
+
+    func addMarker() {
+        guard let item = selected, item.duration > 0 else { return }
+        let t = min(max(0, playhead), item.duration)
+        guard !item.markers.contains(where: { abs($0 - t) < Self.minLength }) else { status = "There's already a marker here."; return }
+        item.markers.append(t); item.markers.sort()
+        status = "Marker at \(TimeFormat.string(t)) · \(splitCount(item)) parts"
+    }
+
+    func removeMarker(_ t: Double) {
+        guard let item = selected else { return }
+        item.markers.removeAll { $0 == t }
+        status = item.markers.isEmpty ? "Markers cleared." : "\(splitCount(item)) parts"
+    }
+
+    func clearMarkers() { selected?.markers = []; status = "Markers cleared." }
+
+    func splitCount(_ item: TrimItem) -> Int { Combiner.splitRanges(start: item.start, end: item.end, markers: item.markers).count }
+
+    /// Saves one MP4 per section between markers, inside the trim range.
+    func splitAtMarkers() {
+        guard !busy, let item = selected, item.duration > 0 else { return }
+        let ranges = Combiner.splitRanges(start: item.start, end: item.end, markers: item.markers)
+        guard ranges.count >= 2 else { status = "Add a marker inside the trimmed range to split."; return }
+        player.pause()
+        let dir = Self.outputFolder(for: item.url)
+        let stem = item.url.deletingPathExtension().lastPathComponent
+        var names: [URL] = []
+        for i in ranges.indices {
+            let base = DownloadName.unique("\(stem) part \(i + 1)", in: dir)
+            names.append(dir.appendingPathComponent(base + ".mp4"))
+        }
+        log?.add("Split \(item.name) into \(ranges.count) parts")
+        let source = item.url
+        run(label: "Splitting into \(ranges.count) parts") { [weak self] in
+            var done: [URL] = []
+            for (i, r) in ranges.enumerated() {
+                try Task.checkCancellation()
+                guard let session = AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetHighestQuality) else {
+                    throw VBError(message: "This video can't be exported by macOS.")
+                }
+                session.timeRange = Self.timeRange(r.0, r.1)
+                try await self?.export(session, to: names[i], part: i, of: ranges.count)
+                done.append(names[i])
+                await MainActor.run { self?.log?.add("Saved \(names[i].lastPathComponent) (\(TimeFormat.string(r.0))–\(TimeFormat.string(r.1)))") }
+            }
+            return done
+        }
+    }
+
+    // MARK: Export plumbing
+
+    private var work: Task<Void, Never>?
+
+    static func timeRange(_ a: Double, _ b: Double) -> CMTimeRange {
+        CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 600), end: CMTime(seconds: b, preferredTimescale: 600))
+    }
+
+    private func run(label: String, _ body: @escaping @MainActor () async throws -> [URL]) {
+        busy = true; progress = 0; cancelled = false; status = "\(label)…"
+        work = Task { [weak self] in
+            do {
+                let outs = try await body()
+                guard let self else { return }
+                self.progress = 1; self.lastOutput = outs.last
+                self.status = outs.count == 1 ? "Saved \(outs[0].lastPathComponent)" : "Saved \(outs.count) videos"
+                self.log?.add(outs.count == 1 ? "Saved \(outs[0].path)" : "Saved \(outs.count) videos in \(outs[0].deletingLastPathComponent().path)")
+            } catch {
+                guard let self else { return }
+                if self.cancelled || error is CancellationError { self.status = "Cancelled."; self.log?.add("\(label) cancelled") }
+                else { self.status = "Failed: \(error.localizedDescription)"; self.log?.add("\(label) failed: \(error.localizedDescription)") }
+            }
+            self?.busy = false; self?.exportSession = nil
+        }
+    }
+
+    /// Runs one export, feeding overall progress across `of` parts. Removes the partial file on failure.
+    private func export(_ session: AVAssetExportSession, to out: URL, part: Int, of total: Int) async throws {
+        if cancelled { throw CancellationError() }
+        session.outputURL = out
+        session.outputFileType = .mp4
+        session.shouldOptimizeForNetworkUse = true
+        exportSession = session
+        let poll = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.progress = (Double(part) + Double(session.progress)) / Double(total)
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+        }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in session.exportAsynchronously { c.resume() } }
+        poll.cancel()
+        exportSession = nil
+        switch session.status {
+        case .completed: return
+        case .cancelled: try? FileManager.default.removeItem(at: out); throw CancellationError()
+        default:
+            try? FileManager.default.removeItem(at: out)
+            throw session.error ?? VBError(message: "Export failed.")
+        }
+    }
+
+    func cancel() { cancelled = true; exportSession?.cancelExport(); work?.cancel() }
+
+    func move(from: IndexSet, to: Int) { items.move(fromOffsets: from, toOffset: to) }
+
+    func move(_ id: UUID, by delta: Int) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        let j = i + delta
+        guard items.indices.contains(j) else { return }
+        items.swapAt(i, j)
+    }
 
     func reveal() { if let f = lastOutput { NSWorkspace.shared.activateFileViewerSelecting([f]) } }
 }

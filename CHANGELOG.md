@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (WIP)
+- Combine: joins every queued video in queue order, each cut to its own trim range, into one MP4. Mixed sizes/orientations are scaled to fit the first video's frame with black bars; videos without sound stay silent. Queue can be reordered by dragging or Move up/down.
+- Split at markers: Add marker (M) at the playhead, markers shown on the strip (click to jump, right-click to remove), Split saves one MP4 per section inside the trim range as "name part N.mp4". Markers within 0.1 s of a cut are ignored.
+- Tested here: combining a 320×240 clip, a 360×640 upright clip and a silent 1280×720 clip gave a 10.0 s 320×240 MP4 with correct framing and audio; split boundary math. Not yet tested: the Combine/Split UI and a real split export.
+
 ## 0.4.0 - 2026-12-12
 - Trim & Prepare: open several videos (or drop them, or send from Download), queue list, player, thumbnail strip with start/end handles and scrubbing, play strictly within the range, typed Start/End times with ±0.1s/±1s nudges, Save clip as a separate high-quality MP4 next to the source (never modifies the original), progress and cancel.
 - Tested here: the export settings cut a 2.3–8.7 s range to exactly 6.4 s, kept 320×240 and H.264/AAC. Confirmed by Shane: the trimmer works.

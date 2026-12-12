@@ -45,14 +45,25 @@ struct TrimView: View {
                 Spacer()
             }
             List(selection: Binding(get: { model.selectedID }, set: { model.select($0) })) {
-                ForEach(model.items) { item in
-                    QueueRow(item: item).tag(item.id)
-                        .contextMenu { Button("Remove") { model.remove(item.id) } }
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    QueueRow(item: item, number: index + 1).tag(item.id)
+                        .contextMenu {
+                            Button("Move up") { model.move(item.id, by: -1) }.disabled(index == 0)
+                            Button("Move down") { model.move(item.id, by: 1) }.disabled(index == model.items.count - 1)
+                            Divider()
+                            Button("Remove") { model.remove(item.id) }
+                        }
                 }
+                .onMove { model.move(from: $0, to: $1) }
             }
             .listStyle(.inset)
             if model.items.isEmpty {
                 Text("Or drop videos here.").font(.caption).foregroundStyle(.secondary)
+            } else if model.items.count >= 2 {
+                Button("Combine all (\(model.items.count))") { model.combine() }
+                    .disabled(model.busy).frame(maxWidth: .infinity)
+                Text("Joins the videos in this order, each trimmed. Drag to reorder.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }.padding(8)
     }
@@ -71,9 +82,10 @@ struct TrimView: View {
 
 private struct QueueRow: View {
     @ObservedObject var item: TrimItem
+    let number: Int
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(item.name).lineLimit(1).truncationMode(.middle)
+            Text("\(number). \(item.name)").lineLimit(1).truncationMode(.middle)
             Text(item.loadError ?? (item.duration > 0 ? "\(TimeFormat.string(item.start))–\(TimeFormat.string(item.end))" : "Loading…"))
                 .font(.caption).foregroundStyle(item.loadError == nil ? Color.secondary : Color.red)
         }
@@ -98,6 +110,14 @@ private struct ItemEditor: View {
             HStack(alignment: .top, spacing: 24) {
                 TimeEditor(label: "Start", value: item.start, set: model.setStart)
                 TimeEditor(label: "End", value: item.end, set: model.setEnd)
+            }
+            HStack(spacing: 8) {
+                Button("Add marker") { model.addMarker() }.keyboardShortcut("m", modifiers: []).disabled(item.duration == 0)
+                Text(item.markers.isEmpty ? "No markers" : "\(item.markers.count) marker\(item.markers.count == 1 ? "" : "s") · \(model.splitCount(item)) parts")
+                    .foregroundStyle(.secondary)
+                if !item.markers.isEmpty { Button("Clear markers") { model.clearMarkers() }.controlSize(.small) }
+                Spacer()
+                Button("Split at markers") { model.splitAtMarkers() }.disabled(model.busy || model.splitCount(item) < 2)
             }
             HStack {
                 Button("Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
@@ -143,6 +163,12 @@ private struct TrimStrip: View {
                 // playhead
                 Rectangle().fill(.white).frame(width: 2, height: h + 6).offset(x: x(model.playhead) - 1, y: -3)
                     .allowsHitTesting(false)
+                ForEach(item.markers, id: \.self) { m in
+                    Rectangle().fill(Color.cyan).frame(width: 3, height: h + 10).offset(x: x(m) - 1.5, y: -5)
+                        .help("Marker at \(TimeFormat.string(m)) — click to jump, right-click to remove")
+                        .onTapGesture { model.seek(m) }
+                        .contextMenu { Button("Remove marker") { model.removeMarker(m) } }
+                }
                 handleView.offset(x: x(item.start) - handle, y: 0)
                     .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setStart(t(g.location.x)) })
                 handleView.offset(x: x(item.end), y: 0)
