@@ -1,0 +1,21 @@
+# Mac ↔ Android parity
+
+Rule (Shane, 2026-12-12): everything added to Video Boss (Mac) must also go into the Android app,
+[Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android), and Video Boss mirrors the
+whole Android app. Update this file whenever a feature is confirmed on either side.
+
+## Android still needs (built and confirmed on Mac)
+- [ ] Local Whisper transcription of downloaded or local audio/video (Android only has captions from a link). Duly Noted Android already bundles a Whisper engine to reuse.
+- [ ] Combine: join queued videos in order, each trimmed, scaled to fit the first video's frame, silent where there is no audio. Queue reordering.
+- [ ] Split at markers: add markers at the playhead, export one MP4 per section inside the trim range.
+- [ ] Download → Transcribe hand-off button.
+- [ ] Prefer H.264 + AAC when downloading (Mac change; check what Android currently picks).
+- [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
+
+## Mac still needs (exists on Android)
+- [ ] Transcript from a link's captions (YouTube direct request, yt-dlp fallback, timestamps toggle)
+- [ ] Compress MP4 to a size target (Auto planning, manual resolution/FPS, mono audio)
+- [ ] Frames PDF (timestamped, split at 100 pages / 28 MB)
+- [ ] Batch export queue with per-item results
+- [ ] In-app yt-dlp update; app self-update via GitHub releases
+- [ ] Share
