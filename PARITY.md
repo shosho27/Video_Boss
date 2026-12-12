@@ -15,9 +15,9 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Prefer H.264 + AAC when downloading (Mac change; check what Android currently picks).
 - [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
 
-- [ ] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — confirmed on Mac 2026-12-12
+- [ ] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — confirmed on Mac 2026-12-12; built on Android 0.6.0 (WIP ed88060), not yet tried on the phone
 - [x] No-caption video links fall back to downloading the audio and running Whisper — on Mac since 0.14.0; confirmed on Android 0.5.1 2026-12-12
-- [ ] Podcast web pages: episode page → its audio; show page → episode list from the RSS feed — confirmed on Mac 2026-12-12
+- [ ] Podcast web pages: episode page → its audio; show page → episode list from the RSS feed — confirmed on Mac 2026-12-12; built on Android 0.6.0 (WIP ed88060), parsing checked on live pages, not yet tried on the phone
 
 ## Mac still needs (exists on Android)
 - [x] Transcript from a link's captions — confirmed on Mac 2026-12-12
