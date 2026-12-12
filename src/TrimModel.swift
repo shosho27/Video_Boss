@@ -42,6 +42,9 @@ final class TrimModel: ObservableObject {
     // Frames PDF
     @Published var sampling = SamplingPreset.balanced.settings
     @Published var samplingPreset: SamplingPreset? = .balanced
+    @Published var imageFormat: ImageFormat = ImageFormat(rawValue: UserDefaults.standard.string(forKey: "imageFormat") ?? "") ?? .png {
+        didSet { UserDefaults.standard.set(imageFormat.rawValue, forKey: "imageFormat") }
+    }
     let player = AVPlayer()
     var log: SessionLog?
     private var timeObserver: Any?
@@ -339,34 +342,46 @@ final class TrimModel: ObservableObject {
         }
     }
 
-    // MARK: Frames PDF
+    // MARK: Frames
 
     func applyPreset(_ p: SamplingPreset) { samplingPreset = p; sampling = p.settings }
 
     func framesSummary(for item: TrimItem) -> (text: String, problem: String?) {
         if let p = sampling.problem(duration: item.length) { return (p, p) }
-        let frames = sampling.expectedFrames(item.length), parts = sampling.expectedParts(item.length)
-        return ("\(frames) frame\(frames == 1 ? "" : "s"), one every \(FramesPDF.fpsLabel(sampling.interval)) s · at least \(parts) PDF\(parts == 1 ? "" : "s") (100 pages / 28 MB each)", nil)
+        let frames = sampling.expectedFrames(item.length)
+        return ("\(frames) \(imageFormat.rawValue) image\(frames == 1 ? "" : "s"), one every \(FrameExport.fpsLabel(sampling.interval)) s, up to \(sampling.maxSide) px, saved in a new folder", nil)
     }
 
-    func framesPDF() {
+    func exportFrames() {
         guard !busy, let item = selected, item.duration > 0 else { return }
         if let p = framesSummary(for: item).problem { status = p; return }
         player.pause()
-        let settings = sampling, source = item.url, start = item.start, end = item.end
+        let settings = sampling, format = imageFormat, source = item.url, start = item.start, end = item.end
         let dir = Self.outputFolder(for: source)
         let stem = source.deletingPathExtension().lastPathComponent
-        var base = "\(stem) C2C \(FramesPDF.fpsLabel(settings.fps))fps", n = 2
-        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(base + ".pdf").path)
-                || FileManager.default.fileExists(atPath: dir.appendingPathComponent(base + "_part1of2.pdf").path) {
-            base = "\(stem) C2C \(FramesPDF.fpsLabel(settings.fps))fps (\(n))"; n += 1
+        var name = "\(stem) frames \(FrameExport.fpsLabel(settings.fps))fps", n = 2
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
+            name = "\(stem) frames \(FrameExport.fpsLabel(settings.fps))fps \(n)"; n += 1
         }
-        let finalBase = base
-        log?.add("Frames PDF of \(item.name): \(framesSummary(for: item).text)")
-        run(label: "Making Frames PDF") { [weak self] in
-            try await FramesPDF.make(source: source, start: start, end: end, settings: settings, outDir: dir, base: finalBase) { v in
+        let folder = dir.appendingPathComponent(name, isDirectory: true)
+        log?.add("Export frames of \(item.name): \(framesSummary(for: item).text)")
+        run(label: "Exporting frames") { [weak self] in
+            let f = try await FrameExport.export(source: source, start: start, end: end, settings: settings, format: format, folder: folder) { v in
                 Task { @MainActor in self?.progress = v }
             }
+            return [f]
+        }
+    }
+
+    /// Saves the frame under the playhead at full resolution.
+    func saveFrame() {
+        guard !busy, let item = selected, item.duration > 0 else { return }
+        player.pause()
+        let source = item.url, t = playhead, format = imageFormat, q = sampling.jpegQuality
+        let dir = Self.outputFolder(for: source)
+        log?.add("Save frame at \(TimeFormat.string(t)) of \(item.name) as \(format.rawValue)")
+        run(label: "Saving frame") {
+            [try await FrameExport.saveFrame(source: source, time: t, format: format, jpegQuality: q, dir: dir)]
         }
     }
 
@@ -436,8 +451,8 @@ final class TrimModel: ObservableObject {
                 let outs = try await body()
                 guard let self else { return }
                 self.progress = 1; self.lastOutput = outs.last
-                self.status = outs.count == 1 ? "Saved \(outs[0].lastPathComponent)" : "Saved \(outs.count) videos"
-                self.log?.add(outs.count == 1 ? "Saved \(outs[0].path)" : "Saved \(outs.count) videos in \(outs[0].deletingLastPathComponent().path)")
+                self.status = outs.count == 1 ? "Saved \(outs[0].lastPathComponent)" : "Saved \(outs.count) files"
+                self.log?.add(outs.count == 1 ? "Saved \(outs[0].path)" : "Saved \(outs.count) files in \(outs[0].deletingLastPathComponent().path)")
             } catch {
                 guard let self else { return }
                 if self.cancelled || error is CancellationError { self.status = "Cancelled."; self.log?.add("\(label) cancelled") }

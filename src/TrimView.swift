@@ -103,6 +103,8 @@ private struct ItemEditor: View {
             HStack(spacing: 14) {
                 Button(model.isPlaying ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
                 Text(TimeFormat.string(model.playhead)).monospacedDigit().foregroundStyle(.secondary)
+                Button("Save frame") { model.saveFrame() }.disabled(model.busy || item.duration == 0)
+                    .help("Saves the frame under the playhead at full resolution as \(model.imageFormat.rawValue)")
                 Spacer()
                 Text("Clip length \(TimeFormat.string(item.length))").monospacedDigit()
                 Button("Reset") { model.resetRange() }
@@ -276,9 +278,11 @@ private struct FramesPanel: View {
 
     var body: some View {
         let summary = model.framesSummary(for: item)
-        GroupBox("Frames PDF") {
+        GroupBox("Export frames") {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
+                    Picker("", selection: $model.imageFormat) { ForEach(ImageFormat.allCases) { Text($0.rawValue).tag($0) } }
+                        .pickerStyle(.segmented).frame(width: 120).labelsHidden()
                     ForEach(SamplingPreset.allCases) { p in
                         if model.samplingPreset == p && model.sampling == p.settings {
                             Button(p.rawValue) { model.applyPreset(p) }.buttonStyle(.borderedProminent)
@@ -287,16 +291,19 @@ private struct FramesPanel: View {
                         }
                     }
                     Spacer()
-                    Button("Frames PDF") { model.framesPDF() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
+                    Button("Export frames") { model.exportFrames() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
                 }.controlSize(.small)
                 HStack(spacing: 10) {
                     Text("Frames/sec")
                     TextField("", value: $model.sampling.fps, format: .number.precision(.fractionLength(0...2))).frame(width: 55)
                     Text("Max side")
                     TextField("", value: $model.sampling.maxSide, format: .number.grouping(.never)).frame(width: 55)
-                    Text("px  JPEG q")
-                    TextField("", value: $model.sampling.jpegQuality, format: .number).frame(width: 35)
-                    Text("(2 best – 31 smallest)").font(.caption).foregroundStyle(.tertiary)
+                    Text("px")
+                    if model.imageFormat == .jpeg {
+                        Text("JPEG q")
+                        TextField("", value: $model.sampling.jpegQuality, format: .number).frame(width: 35)
+                        Text("(2 best – 31 smallest)").font(.caption).foregroundStyle(.tertiary)
+                    }
                 }
                 Text(summary.text).font(.caption).foregroundStyle(summary.problem == nil ? Color.secondary : Color.red)
             }.padding(4)
