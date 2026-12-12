@@ -15,7 +15,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Prefer H.264 + AAC when downloading (Mac change; check what Android currently picks).
 - [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
 
-- [ ] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — new on Mac 2026-12-12, awaiting confirmation
+- [ ] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — confirmed on Mac 2026-12-12
 
 ## Mac still needs (exists on Android)
 - [x] Transcript from a link's captions — confirmed on Mac 2026-12-12
