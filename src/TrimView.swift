@@ -126,6 +126,7 @@ private struct ItemEditor: View {
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
             }
             CompressPanel(item: item, model: model)
+            FramesPanel(item: item, model: model)
             if model.busy { ProgressView(value: model.progress) }
             Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }.padding(10)
@@ -266,5 +267,39 @@ private struct CompressPanel: View {
         .onChange(of: item.end) { _, _ in model.syncTier(item) }
         .onChange(of: model.compressAudio) { _, _ in model.syncTier(item) }
         .onChange(of: model.compressAuto) { _, auto in if !auto { model.compressTier = nil } }
+    }
+}
+
+private struct FramesPanel: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+
+    var body: some View {
+        let summary = model.framesSummary(for: item)
+        GroupBox("Frames PDF") {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(SamplingPreset.allCases) { p in
+                        if model.samplingPreset == p && model.sampling == p.settings {
+                            Button(p.rawValue) { model.applyPreset(p) }.buttonStyle(.borderedProminent)
+                        } else {
+                            Button(p.rawValue) { model.applyPreset(p) }.buttonStyle(.bordered)
+                        }
+                    }
+                    Spacer()
+                    Button("Frames PDF") { model.framesPDF() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
+                }.controlSize(.small)
+                HStack(spacing: 10) {
+                    Text("Frames/sec")
+                    TextField("", value: $model.sampling.fps, format: .number.precision(.fractionLength(0...2))).frame(width: 55)
+                    Text("Max side")
+                    TextField("", value: $model.sampling.maxSide, format: .number.grouping(.never)).frame(width: 55)
+                    Text("px  JPEG q")
+                    TextField("", value: $model.sampling.jpegQuality, format: .number).frame(width: 35)
+                    Text("(2 best – 31 smallest)").font(.caption).foregroundStyle(.tertiary)
+                }
+                Text(summary.text).font(.caption).foregroundStyle(summary.problem == nil ? Color.secondary : Color.red)
+            }.padding(4)
+        }
     }
 }

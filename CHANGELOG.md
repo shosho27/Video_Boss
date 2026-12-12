@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Frames PDF (Trim & Prepare): samples frames inside the trimmed range into timestamped PDFs (caption: name | source time | frame n of N), one frame per page with the JPEG embedded unchanged, split at 100 pages / 28 MB per part. Presets Tiny / Balanced / Detailed / Motion and editable frames per second, max side and JPEG quality (2–31), same as the Android app; 5,000-frame cap. Output: "name C2C <fps>fps.pdf" or "..._partNofM.pdf" next to the source.
+- Tested here on the 1080p test video from 2.5 s: Balanced gave one 14-page 1.16 MB PDF; 8 fps gave 220 frames split into 100/100/20-page parts; page captions match the burned-in source clock (00:00:04.5). JPEG quality maps to macOS compression approximately, so file sizes may differ from Android's. Not yet tested: the Frames PDF panel in the app.
+
 ## 0.7.0 - 2026-12-12
 - Compress recommendations: Small (480p24), Good (720p30) and Sharp (1080p30) buttons show the MB each needs for the current trim so H.264 stays clean (0.08 bits per pixel per frame); clicking one sets the target and encodes exactly that size/frame rate. Tiers above the source are hidden; a source smaller than all tiers gets one Original tier. Targets follow trim and audio changes. A typed target below Small shows a warning.
 - Tested here on the 30 s 1080p30 test video: Small 3.4 MB target -> 3.12 MB at 854×480 24 fps; Good 8.9 -> 8.20 MB at 1280×720 30 fps; Sharp 19.6 -> 18.03 MB at 1920×1080 30 fps. Confirmed by Shane: the recommendation buttons work.

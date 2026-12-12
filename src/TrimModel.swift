@@ -39,6 +39,9 @@ final class TrimModel: ObservableObject {
     @Published var compressAudio = true
     @Published var compressTier: QualityTier?    // set when a recommendation button was used
     private var ffmpeg: Process?
+    // Frames PDF
+    @Published var sampling = SamplingPreset.balanced.settings
+    @Published var samplingPreset: SamplingPreset? = .balanced
     let player = AVPlayer()
     var log: SessionLog?
     private var timeObserver: Any?
@@ -333,6 +336,37 @@ final class TrimModel: ObservableObject {
         guard code == 0 else {
             try? FileManager.default.removeItem(at: output)
             throw VBError(message: "ffmpeg stopped (\(code)). \(String(errBuf.text.suffix(300)))")
+        }
+    }
+
+    // MARK: Frames PDF
+
+    func applyPreset(_ p: SamplingPreset) { samplingPreset = p; sampling = p.settings }
+
+    func framesSummary(for item: TrimItem) -> (text: String, problem: String?) {
+        if let p = sampling.problem(duration: item.length) { return (p, p) }
+        let frames = sampling.expectedFrames(item.length), parts = sampling.expectedParts(item.length)
+        return ("\(frames) frame\(frames == 1 ? "" : "s"), one every \(FramesPDF.fpsLabel(sampling.interval)) s · at least \(parts) PDF\(parts == 1 ? "" : "s") (100 pages / 28 MB each)", nil)
+    }
+
+    func framesPDF() {
+        guard !busy, let item = selected, item.duration > 0 else { return }
+        if let p = framesSummary(for: item).problem { status = p; return }
+        player.pause()
+        let settings = sampling, source = item.url, start = item.start, end = item.end
+        let dir = Self.outputFolder(for: source)
+        let stem = source.deletingPathExtension().lastPathComponent
+        var base = "\(stem) C2C \(FramesPDF.fpsLabel(settings.fps))fps", n = 2
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(base + ".pdf").path)
+                || FileManager.default.fileExists(atPath: dir.appendingPathComponent(base + "_part1of2.pdf").path) {
+            base = "\(stem) C2C \(FramesPDF.fpsLabel(settings.fps))fps (\(n))"; n += 1
+        }
+        let finalBase = base
+        log?.add("Frames PDF of \(item.name): \(framesSummary(for: item).text)")
+        run(label: "Making Frames PDF") { [weak self] in
+            try await FramesPDF.make(source: source, start: start, end: end, settings: settings, outDir: dir, base: finalBase) { v in
+                Task { @MainActor in self?.progress = v }
+            }
         }
     }
 
