@@ -9,6 +9,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Combine: join queued videos in order, each trimmed, scaled to fit the first video's frame, silent where there is no audio. Queue reordering.
 - [ ] Split at markers: add markers at the playhead, export one MP4 per section inside the trim range.
 - [ ] Download → Transcribe hand-off button.
+- [ ] Compress recommendations: Small (480p24) / Good (720p30) / Sharp (1080p30) buttons with the MB each needs for the trim.
 - [ ] Prefer H.264 + AAC when downloading (Mac change; check what Android currently picks).
 - [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
 
