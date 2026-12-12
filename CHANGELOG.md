@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased (WIP)
+## 0.11.0 - 2026-12-12
+- Confirmed by Shane: Check for Updates / Update Downloader and the bundled helpers work. Not yet tested: installing a new Video Boss through self-update (needs the repo public with a newer release), and running on a Mac without Homebrew.
 - Self-contained: ffmpeg 9.1 (static, Martin Riedl's build), deno 2.9.9 and yt-dlp 2026.12.06 are now bundled in Contents/Helpers next to whisper-cli. Scripts/fetch_tools.sh downloads them pinned by version and SHA-256 into build/vendor (not in Git); build_app.sh copies and signs them. The app no longer looks in Homebrew at all, and child processes get only the bundled helpers on PATH. License notices (ffmpeg is GPLv3) are in Contents/Resources/Licenses. The app is now 185 MB.
 - Tested here: checksums matched each project's published checksum; with Homebrew off the PATH, bundled yt-dlp found bundled ffmpeg 9.1 and deno 2.9.9 and solved YouTube's challenge; bundled ffmpeg encoded H.264 with libx264; in the app, with the updated copy set aside, a download of the zoo video used Contents/Helpers/yt-dlp and saved fine. The yt-dlp label now says "checking…" while the first check runs (about 8 s). Not tested: on a Mac without Homebrew.
 - Update Downloader (Download tab): installs the latest yt-dlp standalone (yt-dlp_macos) from yt-dlp's GitHub releases into ~/Library/Application Support/Video Boss/bin after checking it against the release's SHA2-256SUMS and test-running it; the app then prefers it over Homebrew's. Shows the yt-dlp version in use. Also checks for a newer Video Boss.
