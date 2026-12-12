@@ -9,7 +9,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Combine: join queued videos in order, each trimmed, scaled to fit the first video's frame, silent where there is no audio. Queue reordering.
 - [ ] Split at markers: add markers at the playhead, export one MP4 per section inside the trim range.
 - [x] Download → Transcribe hand-off button — confirmed on Android 0.5.0 2026-12-12
-- [ ] Save frame: save the frame under the playhead as a full-resolution PNG/JPEG.
+- [ ] Save frame: save the frame under the playhead as a full-resolution PNG/JPEG. — built on Android 0.6.1 (PNG), not yet tried on the phone
 - [ ] Frames as PNG/JPEG images with Full quality instead of PDF, if Shane wants Android to match.
 - [ ] Compress recommendations: Small (480p24) / Good (720p30) / Sharp (1080p30) buttons with the MB each needs for the trim.
 - [ ] Prefer H.264 + AAC when downloading (Mac change; check what Android currently picks).
