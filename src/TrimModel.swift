@@ -15,6 +15,8 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var width = 0
     @Published var height = 0
     @Published var fps = 0.0
+    @Published var result: String?       // last batch outcome for this item
+    @Published var resultFailed = false
     @Published var loadError: String?
     init(url: URL) { self.url = url }
     var name: String { url.lastPathComponent }
@@ -39,6 +41,8 @@ final class TrimModel: ObservableObject {
     @Published var compressAudio = true
     @Published var compressTier: QualityTier?    // set when a recommendation button was used
     private var ffmpeg: Process?
+    @Published var batchMode = false     // Save clip / Compress / Export frames act on every queued video
+    private var progressBase = 0.0, progressSpan = 1.0
     // Frames PDF
     @Published var sampling = SamplingPreset.balanced.settings
     @Published var samplingPreset: SamplingPreset? = .balanced
@@ -181,15 +185,17 @@ final class TrimModel: ObservableObject {
         return movies
     }
 
-    func saveClip() {
-        guard !busy, let item = selected, item.duration > 0 else { return }
-        player.pause()
+    typealias Job = @MainActor () async throws -> [URL]
+
+    func saveClip() { dispatch(label: "Saving clip", verb: "Save clip", clipJob) }
+
+    private func clipJob(_ item: TrimItem) throws -> Job {
         let dir = Self.outputFolder(for: item.url)
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " clip", in: dir) + ".mp4")
         log?.add("Save clip \(TimeFormat.string(item.start))–\(TimeFormat.string(item.end)) of \(item.name)")
-        let range = Self.timeRange(item.start, item.end)
-        run(label: "Saving clip") { [weak self] in
-            guard let session = AVAssetExportSession(asset: AVURLAsset(url: item.url), presetName: AVAssetExportPresetHighestQuality) else {
+        let range = Self.timeRange(item.start, item.end), source = item.url
+        return { [weak self] in
+            guard let session = AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetHighestQuality) else {
                 throw VBError(message: "This video can't be exported by macOS.")
             }
             session.timeRange = range
@@ -223,9 +229,9 @@ final class TrimModel: ObservableObject {
 
     // MARK: Compress
 
-    func compressSettings(for item: TrimItem) -> CompressSettings {
+    func compressSettings(for item: TrimItem, tier: QualityTier? = nil) -> CompressSettings {
         var c = CompressSettings()
-        c.targetMB = compressTargetMB
+        c.targetMB = tier.map { tierMB($0, item) } ?? compressTargetMB
         c.includeAudio = compressAudio
         c.maxSide = manualSide
         c.fps = Double(manualFPS.trimmingCharacters(in: .whitespaces))
@@ -257,11 +263,12 @@ final class TrimModel: ObservableObject {
     }
 
     /// The size and frame rate that will be used, plus any problem or warning.
-    func compressSummary(for item: TrimItem) -> (side: Int, fps: Double?, text: String, problem: String?) {
+    /// `tier` forces a recommendation (used in batch so every video gets the chosen tier at its own size).
+    func compressSummary(for item: TrimItem, tier forced: QualityTier? = nil) -> (side: Int, fps: Double?, text: String, problem: String?) {
         let clip = item.length
-        let c = compressSettings(for: item)
+        let c = compressSettings(for: item, tier: forced)
         let srcMax = max(item.width, item.height)
-        if let t = activeTier(item) {
+        if let t = forced ?? activeTier(item) {
             let f = t.effectiveFPS(sourceFPS: item.fps)
             let keep = item.fps > 0 && abs(f - item.fps) < 0.01
             let text = String(format: "%@: %d px long side at %@ fps, about %.1f Mbps video", t.name, t.longSide,
@@ -290,23 +297,31 @@ final class TrimModel: ObservableObject {
     }
 
     func compress() {
-        guard !busy, let item = selected, item.duration > 0 else { return }
-        guard let ffmpegPath = Tools.find("ffmpeg") else { status = "ffmpeg not found. Install it with: brew install ffmpeg"; return }
-        let summary = compressSummary(for: item)
-        if let p = summary.problem { status = p; return }
-        player.pause()
+        guard Tools.find("ffmpeg") != nil else { status = "ffmpeg not found. Install it with: brew install ffmpeg"; return }
+        // In batch, a chosen recommendation applies to each video at that video's own size.
+        let tier = selected.flatMap { activeTier($0) }
+        dispatch(label: "Compressing", verb: "Compress") { [unowned self] item in try self.compressJob(item, tier: tier) }
+    }
+
+    private func compressJob(_ item: TrimItem, tier wanted: QualityTier?) throws -> Job {
+        guard let ffmpegPath = Tools.find("ffmpeg") else { throw VBError(message: "ffmpeg not found.") }
+        // Never upscale: a video smaller than the chosen tier gets its largest tier that fits.
+        let tier = wanted.map { w in tiers(for: item).last(where: { $0.longSide <= w.longSide }) ?? tiers(for: item)[0] }
+        let summary = compressSummary(for: item, tier: tier)
+        if let p = summary.problem { throw VBError(message: p) }
         let clip = item.length
-        let settings = compressSettings(for: item)
+        let settings = compressSettings(for: item, tier: tier)
         let dir = Self.outputFolder(for: item.url)
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " compressed", in: dir) + ".mp4")
         let args = CompressCommand.arguments(input: item.url, output: out, start: item.start, clipSeconds: clip,
                                              maxSide: summary.side, fps: summary.fps,
                                              bitrate: settings.videoBitrate(clipSeconds: clip), includeAudio: settings.includeAudio)
-        log?.add("Compress \(item.name) to \(compressTargetMB) MB: \(summary.text)")
-        run(label: "Compressing") { [weak self] in
+        let target = settings.targetMB
+        log?.add("Compress \(item.name) to \(String(format: "%.1f", target)) MB: \(summary.text)")
+        return { [weak self] in
             try await self?.runFFmpeg(ffmpegPath, args, clipSeconds: clip, output: out)
             let bytes = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? 0
-            await MainActor.run { self?.log?.add(String(format: "Compressed size %.2f MB (target %.1f MB)", Double(bytes) / 1_048_576, self?.compressTargetMB ?? 0)) }
+            self?.log?.add(String(format: "Compressed size %.2f MB (target %.1f MB)", Double(bytes) / 1_048_576, target))
             return [out]
         }
     }
@@ -322,7 +337,7 @@ final class TrimModel: ObservableObject {
             for line in s.split(separator: "\n") where line.hasPrefix("out_time_us=") {
                 if let us = Double(line.dropFirst(12)), clipSeconds > 0 {
                     let v = min(1, max(0, us / 1e6 / clipSeconds))
-                    Task { @MainActor in self?.progress = v }
+                    Task { @MainActor in self?.report(v) }
                 }
             }
         }
@@ -360,10 +375,10 @@ final class TrimModel: ObservableObject {
         return ("\(frames) \(imageFormat.rawValue) image\(frames == 1 ? "" : "s"), one every \(FrameExport.fpsLabel(sampling.interval)) s, \(res) · about \(size) in a new folder", nil)
     }
 
-    func exportFrames() {
-        guard !busy, let item = selected, item.duration > 0 else { return }
-        if let p = framesSummary(for: item).problem { status = p; return }
-        player.pause()
+    func exportFrames() { dispatch(label: "Exporting frames", verb: "Export frames", framesJob) }
+
+    private func framesJob(_ item: TrimItem) throws -> Job {
+        if let p = framesSummary(for: item).problem { throw VBError(message: p) }
         let settings = sampling, format = imageFormat, full = framesFullQuality, source = item.url, start = item.start, end = item.end
         let dir = Self.outputFolder(for: source)
         let stem = source.deletingPathExtension().lastPathComponent
@@ -373,9 +388,9 @@ final class TrimModel: ObservableObject {
         }
         let folder = dir.appendingPathComponent(name, isDirectory: true)
         log?.add("Export frames of \(item.name): \(framesSummary(for: item).text)")
-        run(label: "Exporting frames") { [weak self] in
+        return { [weak self] in
             let f = try await FrameExport.export(source: source, start: start, end: end, settings: settings, format: format, fullQuality: full, folder: folder) { v in
-                Task { @MainActor in self?.progress = v }
+                Task { @MainActor in self?.report(v) }
             }
             return [f]
         }
@@ -452,7 +467,57 @@ final class TrimModel: ObservableObject {
         CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 600), end: CMTime(seconds: b, preferredTimescale: 600))
     }
 
+    /// Progress from the running step, mapped into this item's share of a batch.
+    func report(_ v: Double) { progress = progressBase + min(1, max(0, v)) * progressSpan }
+
+    /// Runs `make` on the selected video, or on every queued video when batch mode is on.
+    private func dispatch(label: String, verb: String, _ make: @escaping (TrimItem) throws -> Job) {
+        guard !busy else { return }
+        player.pause()
+        if batchMode && items.count >= 2 { runBatch(label: label, verb: verb, make); return }
+        guard let item = selected, item.duration > 0 else { return }
+        do { run(label: label, try make(item)) } catch { status = error.localizedDescription }
+    }
+
+    /// Serial batch: each video uses its own trim range; a failure is recorded on that video and the batch continues.
+    private func runBatch(label: String, verb: String, _ make: @escaping (TrimItem) throws -> Job) {
+        let queue = items
+        queue.forEach { $0.result = nil; $0.resultFailed = false }
+        busy = true; progress = 0; cancelled = false
+        log?.add("Batch \(verb.lowercased()): \(queue.count) videos")
+        work = Task { [weak self] in
+            guard let self else { return }
+            var ok = 0, failed = 0
+            var last: URL?
+            for (i, item) in queue.enumerated() {
+                if self.cancelled || Task.isCancelled { break }
+                self.progressBase = Double(i) / Double(queue.count); self.progressSpan = 1 / Double(queue.count)
+                self.report(0)
+                self.status = "\(label) — video \(i + 1) of \(queue.count): \(item.name)"
+                item.result = "Working…"
+                do {
+                    guard item.duration > 0, item.loadError == nil else { throw VBError(message: item.loadError ?? "Not loaded yet.") }
+                    let outs = try await make(item)()
+                    ok += 1; last = outs.last ?? last
+                    item.result = outs.count == 1 ? "✓ \(outs[0].lastPathComponent)" : "✓ \(outs.count) files"
+                    self.log?.add("Batch \(i + 1)/\(queue.count) saved \(outs.map(\.lastPathComponent).joined(separator: ", "))")
+                } catch {
+                    if self.cancelled || error is CancellationError { item.result = "Cancelled"; break }
+                    failed += 1; item.result = "✗ \(error.localizedDescription)"; item.resultFailed = true
+                    self.log?.add("Batch \(i + 1)/\(queue.count) \(item.name) failed: \(error.localizedDescription)")
+                }
+            }
+            self.progressBase = 0; self.progressSpan = 1
+            self.lastOutput = last; self.busy = false; self.exportSession = nil
+            let skipped = queue.count - ok - failed
+            if self.cancelled { self.progress = 0 } else { self.progress = 1 }
+            self.status = "\(verb): \(ok) done" + (failed > 0 ? ", \(failed) failed" : "") + (self.cancelled && skipped > 0 ? ", \(skipped) cancelled" : "") + "."
+            self.log?.add(self.status)
+        }
+    }
+
     private func run(label: String, _ body: @escaping @MainActor () async throws -> [URL]) {
+        progressBase = 0; progressSpan = 1
         busy = true; progress = 0; cancelled = false; status = "\(label)…"
         work = Task { [weak self] in
             do {
@@ -479,7 +544,7 @@ final class TrimModel: ObservableObject {
         exportSession = session
         let poll = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                self?.progress = (Double(part) + Double(session.progress)) / Double(total)
+                self?.report((Double(part) + Double(session.progress)) / Double(total))
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
         }

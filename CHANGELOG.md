@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Batch: "Apply to all N videos" in the queue makes Save clip, Compress and Export frames run on every queued video one after another, each with its own trim range. Each video shows its result (✓ file or ✗ reason) in the queue; a failure doesn't stop the rest; Cancel stops the batch; one progress bar covers the whole batch. A chosen Compress recommendation applies to each video at its own size and never upscales a smaller video.
+- Tested here with the 1080p test video (trim 5–9 s), the zoo clip (1–4 s) and a broken file: all three actions gave 2 done / 1 failed ("Cannot Open"); clips were 4.0 s and 3.0 s; Good tier compressed the 1080p to 1280×720 (1.04 MB of 1.2) and kept the zoo clip at 320×240; frames were taken only inside each trim. Not yet tested: batch mode in the app.
+
 ## 0.8.0 - 2026-12-12
 - Export frames (Trim & Prepare): samples frames inside the trimmed range as PNG or JPEG images into a new folder ("name frames <fps>fps"), files named "name 0001 HH-MM-SS.s.ext" by source time. Presets Tiny / Balanced / Detailed / Motion and editable frames per second, max side and JPEG quality (2–31, JPEG only) from the Android app; 5,000-frame cap. Shane chose images instead of the Android app's PDFs, so no PDF output on Mac.
 - Full quality (Export frames): every frame at the video's own resolution, Max side ignored; PNG lossless, JPEG at best quality (2). The summary shows the output resolution and a rough total size. Tested here: 1920×1080 PNGs from the 1080p test video.

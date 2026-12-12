@@ -60,6 +60,8 @@ struct TrimView: View {
             if model.items.isEmpty {
                 Text("Or drop videos here.").font(.caption).foregroundStyle(.secondary)
             } else if model.items.count >= 2 {
+                Toggle("Apply to all \(model.items.count) videos", isOn: $model.batchMode).disabled(model.busy)
+                    .help("Save clip, Compress and Export frames run on every queued video, one after another, each with its own trim")
                 Button("Combine all (\(model.items.count))") { model.combine() }
                     .disabled(model.busy).frame(maxWidth: .infinity)
                 Text("Joins the videos in this order, each trimmed. Drag to reorder.")
@@ -88,6 +90,9 @@ private struct QueueRow: View {
             Text("\(number). \(item.name)").lineLimit(1).truncationMode(.middle)
             Text(item.loadError ?? (item.duration > 0 ? "\(TimeFormat.string(item.start))–\(TimeFormat.string(item.end))" : "Loading…"))
                 .font(.caption).foregroundStyle(item.loadError == nil ? Color.secondary : Color.red)
+            if let r = item.result {
+                Text(r).font(.caption).lineLimit(2).foregroundStyle(item.resultFailed ? Color.red : Color.green)
+            }
         }
     }
 }
@@ -122,7 +127,7 @@ private struct ItemEditor: View {
                 Button("Split at markers") { model.splitAtMarkers() }.disabled(model.busy || model.splitCount(item) < 2)
             }
             HStack {
-                Button("Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
+                Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
                 Button("Cancel") { model.cancel() }.disabled(!model.busy)
                 Spacer()
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
@@ -245,7 +250,7 @@ private struct CompressPanel: View {
                         .pickerStyle(.segmented).frame(width: 150).labelsHidden()
                     Toggle("Audio (mono)", isOn: $model.compressAudio)
                     Spacer()
-                    Button("Compress MP4") { model.compress() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
+                    Button(model.batchMode && model.items.count >= 2 ? "Compress all (\(model.items.count))" : "Compress MP4") { model.compress() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
                 }
                 if !model.compressAuto {
                     HStack(spacing: 10) {
@@ -291,7 +296,7 @@ private struct FramesPanel: View {
                         }
                     }
                     Spacer()
-                    Button("Export frames") { model.exportFrames() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
+                    Button(model.batchMode && model.items.count >= 2 ? "Export frames for all (\(model.items.count))" : "Export frames") { model.exportFrames() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
                 }.controlSize(.small)
                 HStack(spacing: 10) {
                     Text("Frames/sec")
