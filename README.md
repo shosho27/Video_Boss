@@ -7,7 +7,7 @@ download, transcript, trim, compress, Frames PDF, plus Whisper transcription (fr
 **Version 0.1.0 — Download tab in review.** Download tab is built (link, quality, custom name, folder, cancel, progress) and awaits Shane's confirmation; Transcript and Trim & Prepare are placeholders.
 
 Downloads use `yt-dlp` and `ffmpeg` found in the app's `Contents/Helpers` or Homebrew (`brew install yt-dlp ffmpeg`). Bundling them in the app is not done yet: Homebrew's yt-dlp is a Python script and can't be copied as is.
-No logo or app icon yet (waiting on Shane's assets).
+
 
 ## Build
 ```
