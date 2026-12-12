@@ -16,8 +16,8 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
 
 - [ ] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — confirmed on Mac 2026-12-12
-- [ ] No-caption video links fall back to downloading the audio and running Whisper — new on Mac 2026-12-12, awaiting confirmation
-- [ ] Podcast web pages: episode page → its audio; show page → episode list from the RSS feed — new on Mac 2026-12-12, awaiting confirmation
+- [ ] No-caption video links fall back to downloading the audio and running Whisper — on Mac since 0.14.0 (2026-12-12); not yet tried with a video that has speech
+- [ ] Podcast web pages: episode page → its audio; show page → episode list from the RSS feed — confirmed on Mac 2026-12-12
 
 ## Mac still needs (exists on Android)
 - [x] Transcript from a link's captions — confirmed on Mac 2026-12-12

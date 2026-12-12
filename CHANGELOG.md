@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased (WIP)
+## 0.14.0 - 2026-12-12
+- Confirmed by Shane: podcast web pages work. The no-caption fallback is in this release but hasn't been tried with a no-caption video that has speech.
 - Podcast web pages: paste a podcast's own web page (Libsyn, Buzzsprout, Podbean, show websites and so on) into the Transcript tab. An episode page is read for its audio file (the tag pages use for sharing on X and Facebook, or the page's player) and transcribed like a Spotify or Apple link. A show page lists the show's episodes from its RSS feed with dates and a filter box; click Transcribe on one. Pages with neither go to the video route (captions, then Whisper) as before.
 - Plain http:// podcast addresses (pages, feeds, audio and redirects) are now asked for over https, because macOS blocks plain http in apps.
 - Tested here: the All-In episode page Shane sent gave its MP3 (122 MB), saved as "All-In with Chamath, Jason, Sacks & Friedberg - Anthropic Captures Washington….mp3"; the All-In show page listed 450 episodes, and filtering "crowdstrike" left 2; a Buzzsprout show page (The Cal Newport Show) listed 476 episodes; Vimeo and TED pages were correctly left to the video route.

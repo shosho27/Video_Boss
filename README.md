@@ -4,7 +4,7 @@ Native Mac app (SwiftUI) mirroring the combined Android app
 [Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android):
 download, transcript, trim, compress, Frames PDF, plus Whisper transcription (from Duly Noted).
 
-**Version 0.13.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript tab (local Whisper, English) works; Shane confirmed it 2026-12-12. Transcript from a link (captions) works; Shane confirmed it 2026-12-12. Trim & Prepare: trimmer and Save clip work; Shane confirmed them 2026-12-12. Combine (join queued videos, each trimmed) and Split at markers work; Shane confirmed them 2026-12-12. Compress MP4 works; Shane confirmed it 2026-12-12. Small/Good/Sharp recommendations work; Shane confirmed them 2026-12-12. Export frames (PNG/JPEG, Full quality) and Save frame work; Shane confirmed them 2026-12-12; batch mode works; Shane confirmed it 2026-12-12. Podcast episode links (Spotify / Apple Podcasts) transcribe; Shane confirmed it 2026-12-12. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
+**Version 0.14.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript tab (local Whisper, English) works; Shane confirmed it 2026-12-12. Transcript from a link (captions) works; Shane confirmed it 2026-12-12. Trim & Prepare: trimmer and Save clip work; Shane confirmed them 2026-12-12. Combine (join queued videos, each trimmed) and Split at markers work; Shane confirmed them 2026-12-12. Compress MP4 works; Shane confirmed it 2026-12-12. Small/Good/Sharp recommendations work; Shane confirmed them 2026-12-12. Export frames (PNG/JPEG, Full quality) and Save frame work; Shane confirmed them 2026-12-12; batch mode works; Shane confirmed it 2026-12-12. Podcast episode links (Spotify / Apple Podcasts) transcribe; Shane confirmed it 2026-12-12. Podcast web pages (episode audio, or an episode list for show pages) work; Shane confirmed them 2026-12-12. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
 
 
 
@@ -21,7 +21,7 @@ The in-app updater reads `version.json` from the latest release and compares `ve
 1. Download (bundled yt-dlp + ffmpeg, quality, custom name, cancel)
 2. Transcript from captions
 3. Trim & Prepare: trimmer, save clip, compress MP4, Frames PDF, batch queue
-4. Whisper transcription for local files, no-caption videos and podcasts (Spotify / Apple Podcasts episode links, via the public RSS feed) — podcasts confirmed by Shane 2026-12-12; no-caption videos (audio + Whisper fallback) and podcast web pages (episode audio, or an episode list for show pages) built, awaiting Shane's test
+4. Whisper transcription for local files, no-caption videos and podcasts (Spotify / Apple Podcasts episode links, via the public RSS feed) — podcasts confirmed by Shane 2026-12-12; podcast web pages confirmed by Shane 2026-12-12; no-caption videos fall back to audio + Whisper (tested here, not yet with a video that has speech)
 
 Each checkpoint is shown to Shane running before it is called done.
 
