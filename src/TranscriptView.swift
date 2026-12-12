@@ -40,6 +40,7 @@ struct TranscriptView: View {
                     Button("Copy") { model.copy() }
                     Button("Export TXT…") { model.export(srt: false) }
                     Button("Export SRT…") { model.export(srt: true) }
+                    ShareLink(item: model.displayText) { Label("Share…", systemImage: "square.and.arrow.up") }
                 }
                 ScrollView { Text(model.displayText).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                     .padding(8).background(.quaternary.opacity(0.4)).clipShape(RoundedRectangle(cornerRadius: 6))

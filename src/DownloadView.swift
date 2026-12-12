@@ -22,6 +22,7 @@ struct DownloadView: View {
                 Spacer()
                 Button("Trim / Compress") { if let f = model.savedFile { app.pendingTrim = [f]; app.tab = 2 } }.disabled(model.savedFile == nil)
                 Button("Transcribe") { app.pendingTranscript = model.savedFile; app.tab = 1 }.disabled(model.savedFile == nil)
+                ShareButton(urls: model.savedFile.map { [$0] } ?? [])
                 Button("Show in Finder") { model.reveal() }.disabled(model.savedFile == nil)
                 Button("Folder") { model.openFolder() }
             }

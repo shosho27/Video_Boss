@@ -33,6 +33,7 @@ final class TrimModel: ObservableObject {
     @Published var progress: Double = 0
     @Published var status = "Open one or more videos to trim."
     @Published var lastOutput: URL?
+    @Published var lastOutputs: [URL] = []   // everything the last action saved, for Share
     // Compress MP4
     @Published var compressTargetMB = CompressSettings.defaultTargetMB
     @Published var compressAuto = true
@@ -488,7 +489,7 @@ final class TrimModel: ObservableObject {
         work = Task { [weak self] in
             guard let self else { return }
             var ok = 0, failed = 0
-            var last: URL?
+            var last: URL?; var all: [URL] = []
             for (i, item) in queue.enumerated() {
                 if self.cancelled || Task.isCancelled { break }
                 self.progressBase = Double(i) / Double(queue.count); self.progressSpan = 1 / Double(queue.count)
@@ -498,7 +499,7 @@ final class TrimModel: ObservableObject {
                 do {
                     guard item.duration > 0, item.loadError == nil else { throw VBError(message: item.loadError ?? "Not loaded yet.") }
                     let outs = try await make(item)()
-                    ok += 1; last = outs.last ?? last
+                    ok += 1; last = outs.last ?? last; all += outs
                     item.result = outs.count == 1 ? "✓ \(outs[0].lastPathComponent)" : "✓ \(outs.count) files"
                     self.log?.add("Batch \(i + 1)/\(queue.count) saved \(outs.map(\.lastPathComponent).joined(separator: ", "))")
                 } catch {
@@ -508,7 +509,7 @@ final class TrimModel: ObservableObject {
                 }
             }
             self.progressBase = 0; self.progressSpan = 1
-            self.lastOutput = last; self.busy = false; self.exportSession = nil
+            self.lastOutput = last; self.lastOutputs = all; self.busy = false; self.exportSession = nil
             let skipped = queue.count - ok - failed
             if self.cancelled { self.progress = 0 } else { self.progress = 1 }
             self.status = "\(verb): \(ok) done" + (failed > 0 ? ", \(failed) failed" : "") + (self.cancelled && skipped > 0 ? ", \(skipped) cancelled" : "") + "."
@@ -523,7 +524,7 @@ final class TrimModel: ObservableObject {
             do {
                 let outs = try await body()
                 guard let self else { return }
-                self.progress = 1; self.lastOutput = outs.last
+                self.progress = 1; self.lastOutput = outs.last; self.lastOutputs = outs
                 self.status = outs.count == 1 ? "Saved \(outs[0].lastPathComponent)" : "Saved \(outs.count) files"
                 self.log?.add(outs.count == 1 ? "Saved \(outs[0].path)" : "Saved \(outs.count) files in \(outs[0].deletingLastPathComponent().path)")
             } catch {

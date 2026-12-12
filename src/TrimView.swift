@@ -130,6 +130,7 @@ private struct ItemEditor: View {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
                 Button("Cancel") { model.cancel() }.disabled(!model.busy)
                 Spacer()
+                ShareButton(urls: model.lastOutputs)
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
             }
             CompressPanel(item: item, model: model)

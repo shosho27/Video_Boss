@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Share… (the macOS share sheet: AirDrop, Messages, Mail and so on): Download tab shares the saved video; Trim & Prepare shares everything the last action saved (clips, compressed files, frame folders, a whole batch); Transcript shares the transcript text.
+- Tested here: build; in the app, Share… stays greyed out until a download finishes, then becomes active. Not tested: the share sheet itself (it opens outside the window, where I can't see it without taking over the screen) and sharing from Trim & Prepare and Transcript.
+
 ## 0.11.0 - 2026-12-12
 - Confirmed by Shane: Check for Updates / Update Downloader and the bundled helpers work. Not yet tested: installing a new Video Boss through self-update (needs the repo public with a newer release), and running on a Mac without Homebrew.
 - Self-contained: ffmpeg 9.1 (static, Martin Riedl's build), deno 2.9.9 and yt-dlp 2026.12.06 are now bundled in Contents/Helpers next to whisper-cli. Scripts/fetch_tools.sh downloads them pinned by version and SHA-256 into build/vendor (not in Git); build_app.sh copies and signs them. The app no longer looks in Homebrew at all, and child processes get only the bundled helpers on PATH. License notices (ffmpeg is GPLv3) are in Contents/Resources/Licenses. The app is now 185 MB.
