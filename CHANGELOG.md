@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (WIP)
+- Update Downloader (Download tab): installs the latest yt-dlp standalone (yt-dlp_macos) from yt-dlp's GitHub releases into ~/Library/Application Support/Video Boss/bin after checking it against the release's SHA2-256SUMS and test-running it; the app then prefers it over Homebrew's. Shows the yt-dlp version in use. Also checks for a newer Video Boss.
+- App self-update: checks this repo's latest GitHub release quietly at launch; when its version.json has a higher versionCode, an "Update to x" button appears in the header. It downloads the zip, verifies SHA-256 and the code signature, moves the old app to the Trash, puts the new one in its place and relaunches.
+- release.sh: builds, zips, writes version.json and publishes GitHub release v<version> with notes from CHANGELOG.
+- Tested here: build, release.sh syntax and notes extraction. Not tested: the yt-dlp download (not run here; it downloads about 35 MB from GitHub) and the app self-update, which can't work until the repo is public (the release API answers 404 while it's private).
+
 ## 0.10.0 - 2026-12-12
 - Transcript from a link (captions): paste a link and Get transcript to get the video's own captions as text without downloading it. YouTube uses a direct request first, then falls back to yt-dlp; other sites use yt-dlp (English first, then any language). Human-written English is preferred over auto-generated. Timestamps toggle, Copy, Export TXT/SRT work for both captions and Whisper. Ported from the Android app.
 - Tested here: VTT/SRT/JSON3 parsing, rolling-caption dedupe, entity cleanup, track picking; "Me at the zoo" returned 6 lines via YouTube direct, and the yt-dlp fallback arguments wrote en.json3 which parsed to the same 6 lines. Confirmed by Shane: transcript from a link works. Not specifically tested: non-YouTube sites.

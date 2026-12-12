@@ -4,6 +4,7 @@ import Foundation
 enum Tools {
     static func find(_ name: String) -> String? {
         var candidates: [String] = []
+        if name == "yt-dlp" { candidates.append(YtDlpUpdater.managed.path) }   // updated via Update Downloader
         if let helpers = Bundle.main.bundlePath as String? {
             candidates.append("\(helpers)/Contents/Helpers/\(name)")
         }

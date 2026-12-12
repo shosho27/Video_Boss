@@ -11,6 +11,26 @@ final class AppState: ObservableObject {
     @Published var tab = 0
     @Published var pendingTranscript: URL?
     @Published var pendingTrim: [URL] = []
+    @Published var update: AppRelease?
+    @Published var updating = false
+
+    func checkForUpdate(log: SessionLog) async {
+        do {
+            update = try await AppUpdater.check()
+            log.add(update.map { "Update available: \($0.versionName)" } ?? "Video Boss is up to date")
+        } catch {
+            log.add("Update check skipped: \(error.localizedDescription)")
+        }
+    }
+
+    func installUpdate(log: SessionLog) {
+        guard let u = update, !updating else { return }
+        updating = true; log.add("Downloading \(u.versionName)…")
+        Task {
+            do { try await AppUpdater.install(u, log: log) }
+            catch { log.add("Update failed: \(error.localizedDescription)"); updating = false }
+        }
+    }
 }
 
 @main
@@ -35,6 +55,10 @@ struct ContentView: View {
                 Text("Video Boss").font(.title2.bold())
                 Text("v\(AppInfo.version)").foregroundStyle(.secondary)
                 Spacer()
+                if let u = app.update {
+                    Button(app.updating ? "Updating…" : "Update to \(u.versionName)") { app.installUpdate(log: log) }
+                        .buttonStyle(.borderedProminent).disabled(app.updating)
+                }
             }.padding()
             TabView(selection: $app.tab) {
                 DownloadView()
@@ -56,6 +80,7 @@ struct ContentView: View {
             }.padding(10)
         }
         .onAppear { log.add("Video Boss \(AppInfo.version) started") }
+        .task { await app.checkForUpdate(log: log) }
     }
 
     private func placeholder(_ title: String, _ detail: String) -> some View {

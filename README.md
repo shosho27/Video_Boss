@@ -9,10 +9,12 @@ download, transcript, trim, compress, Frames PDF, plus Whisper transcription (fr
 Downloads use `yt-dlp` and `ffmpeg` found in the app's `Contents/Helpers` or Homebrew (`brew install yt-dlp ffmpeg`). Bundling them in the app is not done yet: Homebrew's yt-dlp is a Python script and can't be copied as is.
 
 
-## Build
+## Build and release
 ```
 ./build_app.sh   # -> dist/Video Boss.app
+./release.sh     # bump Info.plist + VERSION first; publishes GitHub release v<version> with zip + version.json
 ```
+The in-app updater reads `version.json` from the latest release and compares `versionCode` (CFBundleVersion). It only works once the repo is public.
 
 ## Plan (checkpoints)
 1. Download (bundled yt-dlp + ffmpeg, quality, custom name, cancel)
