@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (WIP)
+## 0.12.0 - 2026-12-12
 - Share… (the macOS share sheet: AirDrop, Messages, Mail and so on): Download tab shares the saved video; Trim & Prepare shares everything the last action saved (clips, compressed files, frame folders, a whole batch); Transcript shares the transcript text.
-- Tested here: build; in the app, Share… stays greyed out until a download finishes, then becomes active. Not tested: the share sheet itself (it opens outside the window, where I can't see it without taking over the screen) and sharing from Trim & Prepare and Transcript.
+- Tested here: build; in the app, Share… stays greyed out until a download finishes, then becomes active. Confirmed by Shane: Share works.
 
 ## 0.11.0 - 2026-12-12
 - Confirmed by Shane: Check for Updates / Update Downloader and the bundled helpers work. Not yet tested: installing a new Video Boss through self-update (needs the repo public with a newer release), and running on a Mac without Homebrew.

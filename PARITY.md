@@ -22,4 +22,4 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [x] Batch: Save clip / Compress / Export frames on every queued video — confirmed on Mac 2026-12-12
 - [x] In-app yt-dlp update, one-click Check for Updates, app self-update via GitHub releases — confirmed on Mac 2026-12-12 (self-update install untested until the repo is public)
 - [x] All helpers bundled in the app (ffmpeg, deno, yt-dlp, whisper-cli), checksum-pinned, no Homebrew — confirmed on Mac 2026-12-12
-- [ ] Share — built on Mac 2026-12-12, awaiting confirmation
+- [x] Share — confirmed on Mac 2026-12-12
