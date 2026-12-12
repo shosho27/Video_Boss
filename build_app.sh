@@ -3,10 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 APP="dist/Video Boss.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
-# Speech engine: whisper.cpp's whisper-cli, built by the sibling Duly Noted project (static, Metal).
-WHISPER_CLI="${WHISPER_CLI:-../Duly-Noted/build/whisper-mac/bin/whisper-cli}"
-if [ -x "$WHISPER_CLI" ]; then cp "$WHISPER_CLI" "$APP/Contents/Helpers/whisper-cli"; codesign --force --sign - "$APP/Contents/Helpers/whisper-cli"
-else echo "WARNING: whisper-cli not found at $WHISPER_CLI; transcription will be unavailable."; fi
+# Speech engine: whisper.cpp's whisper-cli, built from pinned official source (override with WHISPER_CLI=).
+WHISPER_CLI="${WHISPER_CLI:-$(Scripts/build_whisper.sh)}"
+cp "$WHISPER_CLI" "$APP/Contents/Helpers/whisper-cli"; codesign --force --sign - "$APP/Contents/Helpers/whisper-cli"
 # Bundled helpers (ffmpeg, deno, yt-dlp), pinned by checksum; Video Boss needs nothing from Homebrew.
 Scripts/fetch_tools.sh >/dev/null
 for t in ffmpeg deno yt-dlp; do

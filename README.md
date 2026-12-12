@@ -1,29 +1,85 @@
 # Video Boss
 
-Native Mac app (SwiftUI) mirroring the combined Android app
-[Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android):
-download, transcript, trim, compress, Frames PDF, plus Whisper transcription (from Duly Noted).
+A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
+cloud service, nothing to install besides the app.
 
-**Version 0.14.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript tab (local Whisper, English) works; Shane confirmed it 2026-12-12. Transcript from a link (captions) works; Shane confirmed it 2026-12-12. Trim & Prepare: trimmer and Save clip work; Shane confirmed them 2026-12-12. Combine (join queued videos, each trimmed) and Split at markers work; Shane confirmed them 2026-12-12. Compress MP4 works; Shane confirmed it 2026-12-12. Small/Good/Sharp recommendations work; Shane confirmed them 2026-12-12. Export frames (PNG/JPEG, Full quality) and Save frame work; Shane confirmed them 2026-12-12; batch mode works; Shane confirmed it 2026-12-12. Podcast episode links (Spotify / Apple Podcasts) transcribe; Shane confirmed it 2026-12-12. Podcast web pages (episode audio, or an episode list for show pages) work; Shane confirmed them 2026-12-12. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
+**Version 0.14.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
+## What it does
 
+**Download**
+- Paste a video link (YouTube and the 1,000+ sites [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports) and save it
+  as an MP4. Choose quality (best, up to 1080p, up to 720p), a file name and the folder. H.264 + AAC is preferred, so
+  files play in QuickTime and edit anywhere.
 
-## Build and release
-Everything Video Boss runs is bundled inside the app (whisper-cli, ffmpeg, deno, yt-dlp); nothing is needed from Homebrew. `build_app.sh` runs `Scripts/fetch_tools.sh`, which downloads the pinned, checksum-verified helpers into `build/vendor` once. whisper-cli still comes from the sibling Duly-Noted build. Third-party licenses: `Licenses/`.
+**Transcript**
+- **From a video link:** uses the video's own captions, so it's quick. A video with no captions has its audio downloaded
+  and transcribed on your Mac.
+- **From a podcast:** paste a Spotify or Apple Podcasts episode link, a podcast's own web page (Libsyn, Buzzsprout,
+  Podbean, show websites…) or a direct MP3 link. Video Boss finds the episode's public audio file, saves it and
+  transcribes it. A show's home page lists its episodes so you can pick one. (Spotify's own audio is copy-protected, so
+  Spotify episodes are found in the show's public feed; Spotify-only shows can't be transcribed.)
+- **From a file:** any audio or video file.
+- Transcription uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on your Mac (English). There are two
+  accuracy levels; the speech model (57 MB or 181 MB) downloads once on first use, is checked by SHA-256, and is kept in
+  `~/Library/Application Support/Video Boss/Models`.
+- Show or hide timestamps, copy, export TXT or SRT subtitles, share.
+
+**Trim & Prepare**
+- Trim with a player and in/out points, then **Save clip**.
+- **Combine** several videos (each trimmed) into one, in the order you set.
+- **Split at markers** into one file per section.
+- **Compress** to a target size, with Small (480p) / Good (720p) / Sharp (1080p) suggestions sized for the trim.
+- **Export frames** as PNG or JPEG images, or save the frame under the playhead at full quality.
+- **Batch:** run Save clip, Compress or Export frames on every queued video, each with its own trim.
+
+**Always**
+- **Check for Updates** in the header updates the downloader engine (yt-dlp, checksum-verified) and installs new Video
+  Boss versions from this repository's releases.
+- The version number and a session log with **Copy log**, for sharing what happened.
+
+## Install
+
+1. Download `VideoBoss-<version>.zip` from the [latest release](https://github.com/shosho27/Video_Boss/releases/latest)
+   and unzip it.
+2. Move **Video Boss** to your Applications folder.
+3. The app isn't notarized by Apple, so macOS blocks the first launch. Try to open it once, then go to
+   System Settings → Privacy & Security and click **Open Anyway**. After that it opens normally, and later versions
+   install themselves through Check for Updates.
+
+Everything Video Boss uses is inside the app: yt-dlp, ffmpeg, deno (which yt-dlp uses for YouTube) and whisper-cli.
+Homebrew, Python and the like aren't needed.
+
+Only download what you have the right to download.
+
+## Build from source
+
+Needs Xcode (or its command line tools) and [CMake](https://cmake.org/download/) to build whisper.cpp.
 
 ```
 ./build_app.sh   # -> dist/Video Boss.app
-./release.sh     # bump Info.plist + VERSION first; publishes GitHub release v<version> with zip + version.json
 ```
-The in-app updater reads `version.json` from the latest release and compares `versionCode` (CFBundleVersion). It only works once the repo is public.
 
-## Plan (checkpoints)
-1. Download (bundled yt-dlp + ffmpeg, quality, custom name, cancel)
-2. Transcript from captions
-3. Trim & Prepare: trimmer, save clip, compress MP4, Frames PDF, batch queue
-4. Whisper transcription for local files, no-caption videos and podcasts (Spotify / Apple Podcasts episode links, via the public RSS feed) — podcasts confirmed by Shane 2026-12-12; podcast web pages confirmed by Shane 2026-12-12; no-caption videos fall back to audio + Whisper (tested here, not yet with a video that has speech)
+The build downloads its helpers once into `build/` (not in Git), each pinned by version and checked by SHA-256:
+`Scripts/fetch_tools.sh` gets ffmpeg, deno and yt-dlp from their official releases, and `Scripts/build_whisper.sh`
+builds whisper-cli from whisper.cpp's official source.
 
-Each checkpoint is shown to Shane running before it is called done.
+To publish a release (maintainers): bump the version in `Info.plist` and `VERSION`, add a `## <version>` section to
+`CHANGELOG.md`, commit, then run `./release.sh`. It builds the app and publishes GitHub release `v<version>` with the zip
+and a `version.json` that the in-app updater reads (it compares `versionCode`, the app's `CFBundleVersion`).
 
-## Speech engine
-`build_app.sh` copies `whisper-cli` (whisper.cpp, static, Metal) from `../Duly-Noted/build/whisper-mac/bin/` (override with `WHISPER_CLI=`). Models (`base.en` 57 MB, `small.en` 181 MB) download on first use from huggingface.co, are SHA-256 verified, and live in `~/Library/Application Support/Video Boss/Models`. Audio is decoded by macOS, with an ffmpeg fallback for Opus/Vorbis.
+## License
+
+Video Boss is free software under the [GNU General Public License v3](LICENSE).
+It bundles ffmpeg (GPLv3), yt-dlp (Unlicense), deno (MIT) and whisper.cpp (MIT) as separate, unmodified programs;
+see [Licenses/THIRD_PARTY_NOTICES.txt](Licenses/THIRD_PARTY_NOTICES.txt), also inside the app in
+`Contents/Resources/Licenses`.
+
+## Project notes
+
+- **Status:** every feature above has been tried and confirmed by the maintainer, except: a video with no captions has
+  only been tried with a clip that has no speech; installing an update through Check for Updates hasn't been tried yet;
+  the app hasn't been tried on a Mac that never had Homebrew.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version, what was tested and what was confirmed.
+- [PARITY.md](PARITY.md): features kept in step with the companion Android app,
+  [Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android).
