@@ -4,8 +4,9 @@ import CryptoKit
 
 enum Net {
     static func get(_ url: String) async throws -> Data {
-        var req = URLRequest(url: URL(string: url)!, timeoutInterval: 30)
-        req.setValue("VideoBoss", forHTTPHeaderField: "User-Agent")
+        guard let u = URL(string: url) else { throw VBError(message: "Bad address: \(url)") }
+        var req = URLRequest(url: u, timeoutInterval: 30)
+        req.setValue("VideoBoss", forHTTPHeaderField: "User-Agent")   // Spotify's page has the show name only without a browser identity
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw VBError(message: "Server answered \(code) for \(URL(string: url)?.lastPathComponent ?? url)") }

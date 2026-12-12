@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Podcasts in the Transcript tab: paste a Spotify or Apple Podcasts episode link (or a direct .mp3/.m4a link) and Get transcript. Video Boss finds the episode's public audio, saves it as "Show - Episode.mp3" in ~/Movies/Video Boss with a progress bar, then transcribes it with Whisper on this Mac. Spotify audio is DRM-protected, so for Spotify it reads the episode title (oEmbed) and show name from Spotify's page, finds the show's public RSS feed in Apple's podcast directory and picks the episode by exact title (nearest release date if titles repeat). Apple links use Apple's lookup, or the feed for episodes older than the latest 200. Show links and Spotify-only shows get a clear message.
+- Tested here: a Huberman Lab episode by Spotify link and by Apple link both resolved to the same MP3; the feed match also works by title alone; in the app, the Spotify link downloaded the 42 MB episode and Whisper (Standard) produced a 6,304-word transcript in about 2½ minutes. Not tested: a Spotify-only show, an Apple episode older than the latest 200, direct audio links.
+
 ## 0.12.0 - 2026-12-12
 - Share… (the macOS share sheet: AirDrop, Messages, Mail and so on): Download tab shares the saved video; Trim & Prepare shares everything the last action saved (clips, compressed files, frame folders, a whole batch); Transcript shares the transcript text.
 - Tested here: build; in the app, Share… stays greyed out until a download finishes, then becomes active. Confirmed by Shane: Share works.

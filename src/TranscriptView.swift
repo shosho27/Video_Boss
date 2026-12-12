@@ -7,11 +7,11 @@ struct TranscriptView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            GroupBox("From a link (captions)") {
+            GroupBox("From a link (video captions, or a Spotify / Apple Podcasts episode)") {
                 HStack {
-                    TextField("Video link", text: $model.link, prompt: Text("https://… — uses the video's own captions, no download"))
-                        .onSubmit { model.getCaptions() }
-                    Button("Get transcript") { model.getCaptions() }.disabled(model.busy || model.link.isEmpty)
+                    TextField("Video link", text: $model.link, prompt: Text("https://… — videos use their captions; podcast episodes are downloaded and transcribed"))
+                        .onSubmit { model.getTranscript() }
+                    Button("Get transcript") { model.getTranscript() }.disabled(model.busy || model.link.isEmpty)
                 }.padding(4)
             }
             GroupBox("From a file (Whisper, on this Mac)") {

@@ -47,6 +47,37 @@ final class TranscriptModel: ObservableObject {
     }
     var hasResult: Bool { !plain.isEmpty || !captions.isEmpty }
 
+    /// The link box: podcast episodes are downloaded and transcribed with Whisper; videos use their captions.
+    func getTranscript() {
+        let url = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if PodcastResolver.isPodcastLink(url) { transcribePodcast(url) } else { getCaptions() }
+    }
+
+    /// Finds the episode's public audio, saves it in ~/Movies/Video Boss, then runs Whisper on it.
+    func transcribePodcast(_ url: String) {
+        guard !busy else { return }
+        busy = true; progress = nil; srt = ""; plain = ""; captions = []
+        status = "Finding the episode…"; log?.add("Podcast link: \(url)")
+        let folder = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Video Boss", isDirectory: true)
+        work = Task { [weak self] in
+            do {
+                let ep = try await PodcastResolver.resolve(url) { msg in Task { @MainActor in self?.log?.add(msg) } }
+                self?.status = "Downloading \(ep.title)…"
+                let file = try await PodcastDownload.fetch(ep, to: folder) { p in
+                    Task { @MainActor in self?.progress = p; self?.status = "Downloading \(ep.title)… \(Int(p * 100))%" }
+                }
+                guard let self else { return }
+                self.log?.add("Saved \(file.path)")
+                self.source = file; self.busy = false
+                self.start()
+            } catch is CancellationError {
+                self?.status = "Cancelled."; self?.busy = false
+            } catch {
+                self?.status = "No transcript: \(error.localizedDescription)"; self?.log?.add("Podcast failed: \(error.localizedDescription)"); self?.busy = false
+            }
+        }
+    }
+
     /// Gets the link's existing captions as text, without downloading the video.
     func getCaptions() {
         let url = link.trimmingCharacters(in: .whitespacesAndNewlines)
