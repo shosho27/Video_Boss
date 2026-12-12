@@ -33,12 +33,42 @@ final class TranscriptModel: ObservableObject {
     @Published var srt = ""
     @Published var plain = ""
     @Published var timestamps = false
+    // Captions from a link
+    @Published var link = ""
+    @Published var captions: [CaptionLine] = []
+    @Published var resultTitle = ""
     var log: SessionLog?
     private var work: Task<Void, Never>?
     private var process: Process?
 
-    var displayText: String { timestamps ? SRT.timestamped(srt) : plain }
-    var hasResult: Bool { !plain.isEmpty }
+    var displayText: String {
+        if !captions.isEmpty { return Captions.format(captions, timestamps: timestamps) }
+        return timestamps ? SRT.timestamped(srt) : plain
+    }
+    var hasResult: Bool { !plain.isEmpty || !captions.isEmpty }
+
+    /// Gets the link's existing captions as text, without downloading the video.
+    func getCaptions() {
+        let url = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy else { return }
+        guard URL(string: url)?.scheme?.hasPrefix("http") == true else { status = "Paste a link that starts with http:// or https://"; return }
+        busy = true; progress = nil; srt = ""; plain = ""; captions = []
+        status = "Getting captions…"; log?.add("Transcript from link: \(url)")
+        work = Task { [weak self] in
+            do {
+                let r = try await CaptionFetcher.fetch(url) { msg in Task { @MainActor in self?.log?.add(msg) } }
+                guard let self else { return }
+                self.captions = r.lines; self.resultTitle = r.title
+                let words = Captions.format(r.lines, timestamps: false).split(whereSeparator: \.isWhitespace).count
+                self.status = "\(r.title) — \(words) words, \(r.language)\(r.auto == true ? " (auto-generated)" : "") via \(r.method)."
+            } catch is CancellationError {
+                self?.status = "Cancelled."
+            } catch {
+                self?.status = "No transcript: \(error.localizedDescription)"; self?.log?.add("Transcript failed: \(error.localizedDescription)")
+            }
+            self?.busy = false
+        }
+    }
 
     func chooseFile() {
         let panel = NSOpenPanel()
@@ -48,7 +78,7 @@ final class TranscriptModel: ObservableObject {
 
     func start() {
         guard !busy, let source else { status = "Choose an audio or video file first."; return }
-        busy = true; progress = nil; srt = ""; plain = ""
+        busy = true; progress = nil; srt = ""; plain = ""; captions = []; resultTitle = source.deletingPathExtension().lastPathComponent
         let chosen = model
         work = Task { [weak self] in
             do {
@@ -129,11 +159,11 @@ final class TranscriptModel: ObservableObject {
 
     func export(srt asSRT: Bool) {
         let panel = NSSavePanel()
-        let stem = source?.deletingPathExtension().lastPathComponent ?? "Transcript"
+        let stem = DownloadName.sanitize(resultTitle).isEmpty ? "Transcript" : DownloadName.sanitize(resultTitle)
         panel.nameFieldStringValue = stem + (asSRT ? ".srt" : ".txt")
         panel.allowedContentTypes = [asSRT ? UTType(filenameExtension: "srt") ?? .plainText : .plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try (asSRT ? srt : displayText).write(to: url, atomically: true, encoding: .utf8); log?.add("Exported \(url.path)") }
+        do { try (asSRT ? (captions.isEmpty ? srt : Captions.srt(captions)) : displayText).write(to: url, atomically: true, encoding: .utf8); log?.add("Exported \(url.path)") }
         catch { status = "Export failed: \(error.localizedDescription)" }
     }
 }

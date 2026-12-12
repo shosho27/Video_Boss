@@ -16,7 +16,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
 
 ## Mac still needs (exists on Android)
-- [ ] Transcript from a link's captions (YouTube direct request, yt-dlp fallback, timestamps toggle)
+- [ ] Transcript from a link's captions — built on Mac 2026-12-12, awaiting confirmation
 - [x] Compress MP4 to a size target — confirmed on Mac 2026-12-12
 - [x] Frames: Mac exports PNG/JPEG images (with Full quality) instead of PDF — Shane's choice, confirmed 2026-12-12. Decide whether Android switches too.
 - [x] Batch: Save clip / Compress / Export frames on every queued video — confirmed on Mac 2026-12-12

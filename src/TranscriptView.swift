@@ -7,6 +7,15 @@ struct TranscriptView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            GroupBox("From a link (captions)") {
+                HStack {
+                    TextField("Video link", text: $model.link, prompt: Text("https://… — uses the video's own captions, no download"))
+                        .onSubmit { model.getCaptions() }
+                    Button("Get transcript") { model.getCaptions() }.disabled(model.busy || model.link.isEmpty)
+                }.padding(4)
+            }
+            GroupBox("From a file (Whisper, on this Mac)") {
+            VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(model.source?.lastPathComponent ?? "No file chosen").lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(model.source == nil ? .secondary : .primary)
@@ -18,8 +27,10 @@ struct TranscriptView: View {
                     ForEach(SpeechModel.allCases) { Text($0.title + ($0.isInstalled ? "" : " (downloads on first use)")).tag($0) }
                 }.disabled(model.busy)
                 Button("Transcribe") { model.start() }.keyboardShortcut(.defaultAction).disabled(model.busy || model.source == nil)
-                Button("Cancel") { model.cancel() }.disabled(!model.busy)
             }
+            }.padding(4)
+            }
+            HStack { Spacer(); Button("Cancel") { model.cancel() }.disabled(!model.busy) }
             if model.busy { ProgressView(value: model.progress) }
             Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             if model.hasResult {
