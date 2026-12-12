@@ -5,10 +5,10 @@ Rule (Shane, 2026-12-12): everything added to Video Boss (Mac) must also go into
 whole Android app. Update this file whenever a feature is confirmed on either side.
 
 ## Android still needs (built and confirmed on Mac)
-- [ ] Local Whisper transcription of downloaded or local audio/video — built on Android 0.5.0 (WIP e1f9567, Transcribe a file… / Transcribe download), not yet run on a phone
+- [x] Local Whisper transcription of downloaded or local audio/video — confirmed on Android 0.5.0 2026-12-12 (Transcribe a file… / Transcribe download)
 - [ ] Combine: join queued videos in order, each trimmed, scaled to fit the first video's frame, silent where there is no audio. Queue reordering.
 - [ ] Split at markers: add markers at the playhead, export one MP4 per section inside the trim range.
-- [ ] Download → Transcribe hand-off button — built on Android 0.5.0 (Transcribe download), not yet run on a phone
+- [x] Download → Transcribe hand-off button — confirmed on Android 0.5.0 2026-12-12
 - [ ] Save frame: save the frame under the playhead as a full-resolution PNG/JPEG.
 - [ ] Frames as PNG/JPEG images with Full quality instead of PDF, if Shane wants Android to match.
 - [ ] Compress recommendations: Small (480p24) / Good (720p30) / Sharp (1080p30) buttons with the MB each needs for the trim.
