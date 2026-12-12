@@ -4,7 +4,7 @@ Native Mac app (SwiftUI) mirroring the combined Android app
 [Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android):
 download, transcript, trim, compress, Frames PDF, plus Whisper transcription (from Duly Noted).
 
-**Version 0.4.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript tab (local Whisper, English) works; Shane confirmed it 2026-12-12. Trim & Prepare: trimmer and Save clip work; Shane confirmed them 2026-12-12. Combine (join queued videos, each trimmed) and Split at markers are built and awaiting Shane's test. Compress MP4, Frames PDF and batch export are not built yet. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
+**Version 0.5.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript tab (local Whisper, English) works; Shane confirmed it 2026-12-12. Trim & Prepare: trimmer and Save clip work; Shane confirmed them 2026-12-12. Combine (join queued videos, each trimmed) and Split at markers work; Shane confirmed them 2026-12-12. Compress MP4, Frames PDF and batch export are not built yet. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
 
 Downloads use `yt-dlp` and `ffmpeg` found in the app's `Contents/Helpers` or Homebrew (`brew install yt-dlp ffmpeg`). Bundling them in the app is not done yet: Homebrew's yt-dlp is a Python script and can't be copied as is.
 
