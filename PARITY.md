@@ -19,6 +19,6 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Transcript from a link's captions (YouTube direct request, yt-dlp fallback, timestamps toggle)
 - [x] Compress MP4 to a size target — confirmed on Mac 2026-12-12
 - [x] Frames: Mac exports PNG/JPEG images (with Full quality) instead of PDF — Shane's choice, confirmed 2026-12-12. Decide whether Android switches too.
-- [ ] Batch: Save clip / Compress / Export frames on every queued video — built on Mac 2026-12-12, awaiting confirmation
+- [x] Batch: Save clip / Compress / Export frames on every queued video — confirmed on Mac 2026-12-12
 - [ ] In-app yt-dlp update; app self-update via GitHub releases
 - [ ] Share
