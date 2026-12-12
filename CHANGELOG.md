@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Transcript from a link now works for videos with no captions: when a link has none, Video Boss downloads just the audio with yt-dlp (M4A when offered) into ~/Movies/Video Boss and transcribes it with Whisper on this Mac. A transcript with no words now says "no speech found (only music or sounds)".
+- Tested here: YouTube "TEST VIDEO" (18 s, no captions of any kind): the app found no captions, saved TEST VIDEO.m4a (286 KB) and ran Whisper. The clip is only beeps, so there were no words, which is correct. Running it a second time reused the saved audio file (no duplicate) and showed the new message. Not tested: a no-caption video with real speech, and non-YouTube sites.
+
 ## 0.13.0 - 2026-12-12
 - Podcasts in the Transcript tab: paste a Spotify or Apple Podcasts episode link (or a direct .mp3/.m4a link) and Get transcript. Video Boss finds the episode's public audio, saves it as "Show - Episode.mp3" in ~/Movies/Video Boss with a progress bar, then transcribes it with Whisper on this Mac. Spotify audio is DRM-protected, so for Spotify it reads the episode title (oEmbed) and show name from Spotify's page, finds the show's public RSS feed in Apple's podcast directory and picks the episode by exact title (nearest release date if titles repeat). Apple links use Apple's lookup, or the feed for episodes older than the latest 200. Show links and Spotify-only shows get a clear message.
 - Tested here: a Huberman Lab episode by Spotify link and by Apple link both resolved to the same MP3; the feed match also works by title alone; in the app, the Spotify link downloaded the 42 MB episode and Whisper (Standard) produced a 6,304-word transcript in about 2½ minutes. Confirmed by Shane: podcast links transcribe. Not tested: a Spotify-only show, an Apple episode older than the latest 200, direct audio links.

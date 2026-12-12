@@ -139,6 +139,9 @@ enum Captions {
     }
 }
 
+/// Thrown when a link reads fine but has no captions, so the caller can fall back to Whisper.
+struct NoCaptionsError: LocalizedError { var errorDescription: String? { "This video has no captions." } }
+
 struct CaptionResult { let title: String; let language: String; let auto: Bool?; let method: String; let lines: [CaptionLine] }
 
 /// Gets a link's captions as text without downloading the video: YouTube direct first, then yt-dlp.
@@ -170,7 +173,7 @@ enum CaptionFetcher {
                 let err = res.log.split(separator: "\n").last { $0.hasPrefix("ERROR") }.map { String($0.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
                 throw VBError(message: String((err ?? "yt-dlp couldn't read this link.").prefix(220)))
             }
-            throw VBError(message: "This video has no captions, so there's no transcript.")
+            throw NoCaptionsError()
         }
         let data = try Data(contentsOf: work.appendingPathComponent(pick))
         let lines = pick.lowercased().hasSuffix(".json3") ? Captions.parseJson3(data) : Captions.parseVttOrSrt(String(decoding: data, as: UTF8.self))

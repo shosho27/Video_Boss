@@ -94,10 +94,38 @@ final class TranscriptModel: ObservableObject {
                 self.status = "\(r.title) — \(words) words, \(r.language)\(r.auto == true ? " (auto-generated)" : "") via \(r.method)."
             } catch is CancellationError {
                 self?.status = "Cancelled."
+            } catch is NoCaptionsError {
+                self?.log?.add("No captions; downloading the audio for Whisper")
+                self?.busy = false
+                self?.transcribeLinkAudio(url)
+                return
             } catch {
                 self?.status = "No transcript: \(error.localizedDescription)"; self?.log?.add("Transcript failed: \(error.localizedDescription)")
             }
             self?.busy = false
+        }
+    }
+
+    /// For a video with no captions: saves just its audio in ~/Movies/Video Boss, then runs Whisper on it.
+    func transcribeLinkAudio(_ url: String) {
+        guard !busy else { return }
+        busy = true; progress = nil; srt = ""; plain = ""; captions = []
+        status = "No captions — downloading the audio to transcribe on this Mac…"
+        let folder = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Video Boss", isDirectory: true)
+        work = Task { [weak self] in
+            do {
+                let file = try await LinkAudio.fetch(url, to: folder) { p in
+                    Task { @MainActor in self?.progress = p; self?.status = "No captions — downloading the audio… \(Int(p * 100))%" }
+                }
+                guard let self else { return }
+                self.log?.add("Saved \(file.path)")
+                self.source = file; self.busy = false
+                self.start()
+            } catch is CancellationError {
+                self?.status = "Cancelled."; self?.busy = false
+            } catch {
+                self?.status = "No transcript: \(error.localizedDescription)"; self?.log?.add("Audio download failed: \(error.localizedDescription)"); self?.busy = false
+            }
         }
     }
 
@@ -166,7 +194,8 @@ final class TranscriptModel: ObservableObject {
         plain = try String(contentsOf: dir.appendingPathComponent("Transcript.txt"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         srt = try String(contentsOf: dir.appendingPathComponent("Transcript.srt"), encoding: .utf8)
-        status = "Done — \(plain.split(whereSeparator: \.isWhitespace).count) words."
+        let words = plain.split(whereSeparator: \.isWhitespace).count
+        status = words == 0 ? "Done — no speech found (only music or sounds)." : "Done — \(words) words."
         log?.add("Transcript ready (\(plain.count) characters)")
     }
 

@@ -21,7 +21,7 @@ The in-app updater reads `version.json` from the latest release and compares `ve
 1. Download (bundled yt-dlp + ffmpeg, quality, custom name, cancel)
 2. Transcript from captions
 3. Trim & Prepare: trimmer, save clip, compress MP4, Frames PDF, batch queue
-4. Whisper transcription for local files, no-caption videos and podcasts (Spotify / Apple Podcasts episode links, via the public RSS feed) — podcasts confirmed by Shane 2026-12-12
+4. Whisper transcription for local files, no-caption videos and podcasts (Spotify / Apple Podcasts episode links, via the public RSS feed) — podcasts confirmed by Shane 2026-12-12; no-caption videos (audio + Whisper fallback) built, awaiting Shane's test
 
 Each checkpoint is shown to Shane running before it is called done.
 
