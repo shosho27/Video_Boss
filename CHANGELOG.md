@@ -2,8 +2,9 @@
 
 ## Unreleased (WIP)
 - Export frames (Trim & Prepare): samples frames inside the trimmed range as PNG or JPEG images into a new folder ("name frames <fps>fps"), files named "name 0001 HH-MM-SS.s.ext" by source time. Presets Tiny / Balanced / Detailed / Motion and editable frames per second, max side and JPEG quality (2–31, JPEG only) from the Android app; 5,000-frame cap. Shane chose images instead of the Android app's PDFs, so no PDF output on Mac.
+- Full quality (Export frames): every frame at the video's own resolution, Max side ignored; PNG lossless, JPEG at best quality (2). The summary shows the output resolution and a rough total size. Tested here: 1920×1080 PNGs from the 1080p test video.
 - Save frame: saves the exact frame under the playhead at full resolution as PNG or JPEG ("name frame HH-MM-SS.ss.ext").
-- Tested here on the 1080p test video: 0.5 fps PNG from 2.5–10 s gave 4 images at 1280×720; 2 fps JPEG from 2.5–5 s gave 5; Save frame at 4.5 s gave a 1920×1080 PNG whose burned-in clock reads 00:00:04.500. Not yet tested: the Export frames panel and Save frame button in the app.
+- Tested here on the 1080p test video: 0.5 fps PNG from 2.5–10 s gave 4 images at 1280×720; 2 fps JPEG from 2.5–5 s gave 5; Save frame at 4.5 s gave a 1920×1080 PNG whose burned-in clock reads 00:00:04.500. Not yet tested: the Export frames panel, Full quality and Save frame button in the app.
 
 ## 0.7.0 - 2026-12-12
 - Compress recommendations: Small (480p24), Good (720p30) and Sharp (1080p30) buttons show the MB each needs for the current trim so H.264 stays clean (0.08 bits per pixel per frame); clicking one sets the target and encodes exactly that size/frame rate. Tiers above the source are hidden; a source smaller than all tiers gets one Original tier. Targets follow trim and audio changes. A typed target below Small shows a warning.

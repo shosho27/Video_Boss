@@ -296,10 +296,14 @@ private struct FramesPanel: View {
                 HStack(spacing: 10) {
                     Text("Frames/sec")
                     TextField("", value: $model.sampling.fps, format: .number.precision(.fractionLength(0...2))).frame(width: 55)
-                    Text("Max side")
-                    TextField("", value: $model.sampling.maxSide, format: .number.grouping(.never)).frame(width: 55)
-                    Text("px")
-                    if model.imageFormat == .jpeg {
+                    Toggle("Full quality", isOn: $model.framesFullQuality)
+                        .help("Every frame at the video's own resolution; PNG is lossless, JPEG uses the best quality")
+                    if !model.framesFullQuality {
+                        Text("Max side")
+                        TextField("", value: $model.sampling.maxSide, format: .number.grouping(.never)).frame(width: 55)
+                        Text("px")
+                    }
+                    if model.imageFormat == .jpeg && !model.framesFullQuality {
                         Text("JPEG q")
                         TextField("", value: $model.sampling.jpegQuality, format: .number).frame(width: 35)
                         Text("(2 best – 31 smallest)").font(.caption).foregroundStyle(.tertiary)

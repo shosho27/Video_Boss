@@ -42,6 +42,7 @@ final class TrimModel: ObservableObject {
     // Frames PDF
     @Published var sampling = SamplingPreset.balanced.settings
     @Published var samplingPreset: SamplingPreset? = .balanced
+    @Published var framesFullQuality = false
     @Published var imageFormat: ImageFormat = ImageFormat(rawValue: UserDefaults.standard.string(forKey: "imageFormat") ?? "") ?? .png {
         didSet { UserDefaults.standard.set(imageFormat.rawValue, forKey: "imageFormat") }
     }
@@ -349,14 +350,21 @@ final class TrimModel: ObservableObject {
     func framesSummary(for item: TrimItem) -> (text: String, problem: String?) {
         if let p = sampling.problem(duration: item.length) { return (p, p) }
         let frames = sampling.expectedFrames(item.length)
-        return ("\(frames) \(imageFormat.rawValue) image\(frames == 1 ? "" : "s"), one every \(FrameExport.fpsLabel(sampling.interval)) s, up to \(sampling.maxSide) px, saved in a new folder", nil)
+        let srcMax = max(item.width, item.height)
+        let scale = framesFullQuality || srcMax == 0 ? 1 : min(1, Double(sampling.maxSide) / Double(srcMax))
+        let w = Int(Double(item.width) * scale), h = Int(Double(item.height) * scale)
+        let each = FrameExport.estimatedBytes(width: w, height: h, format: imageFormat, fullQuality: framesFullQuality, jpegQuality: sampling.jpegQuality)
+        let total = each * Double(frames) / 1_048_576
+        let size = total >= 1024 ? String(format: "%.1f GB", total / 1024) : String(format: "%.0f MB", max(1, total))
+        let res = framesFullQuality ? "full \(item.width)×\(item.height)" : "\(w)×\(h)"
+        return ("\(frames) \(imageFormat.rawValue) image\(frames == 1 ? "" : "s"), one every \(FrameExport.fpsLabel(sampling.interval)) s, \(res) · about \(size) in a new folder", nil)
     }
 
     func exportFrames() {
         guard !busy, let item = selected, item.duration > 0 else { return }
         if let p = framesSummary(for: item).problem { status = p; return }
         player.pause()
-        let settings = sampling, format = imageFormat, source = item.url, start = item.start, end = item.end
+        let settings = sampling, format = imageFormat, full = framesFullQuality, source = item.url, start = item.start, end = item.end
         let dir = Self.outputFolder(for: source)
         let stem = source.deletingPathExtension().lastPathComponent
         var name = "\(stem) frames \(FrameExport.fpsLabel(settings.fps))fps", n = 2
@@ -366,7 +374,7 @@ final class TrimModel: ObservableObject {
         let folder = dir.appendingPathComponent(name, isDirectory: true)
         log?.add("Export frames of \(item.name): \(framesSummary(for: item).text)")
         run(label: "Exporting frames") { [weak self] in
-            let f = try await FrameExport.export(source: source, start: start, end: end, settings: settings, format: format, folder: folder) { v in
+            let f = try await FrameExport.export(source: source, start: start, end: end, settings: settings, format: format, fullQuality: full, folder: folder) { v in
                 Task { @MainActor in self?.progress = v }
             }
             return [f]

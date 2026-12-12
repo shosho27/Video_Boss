@@ -62,6 +62,15 @@ enum FrameExport {
         return interval >= 0.1 ? 1 : 2
     }
 
+    /// Rough size of one frame, for estimates only (real size depends on the picture).
+    static func estimatedBytes(width: Int, height: Int, format: ImageFormat, fullQuality: Bool, jpegQuality: Int) -> Double {
+        let px = Double(width * height)
+        switch format {
+        case .png: return px * 1.2
+        case .jpeg: return px * (fullQuality || jpegQuality <= 2 ? 0.35 : max(0.05, 0.3 - Double(jpegQuality - 2) * 0.01))
+        }
+    }
+
     static func fpsLabel(_ fps: Double) -> String {
         var s = String(format: "%.2f", fps)
         while s.contains(".") && (s.hasSuffix("0") || s.hasSuffix(".")) { s.removeLast() }
@@ -105,11 +114,13 @@ enum FrameExport {
 
     /// Samples frames inside [start, end) into a new folder of images named by source time.
     /// Removes the folder on failure or cancellation. Returns the folder.
+    /// `fullQuality`: frames at the video's own resolution (Max side ignored) and best JPEG quality.
     static func export(source: URL, start: Double, end: Double, settings: SamplingSettings, format: ImageFormat,
-                       folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+                       fullQuality: Bool = false, folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let count = settings.expectedFrames(end - start)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let gen = generator(source, maxSide: settings.maxSide)
+        let gen = generator(source, maxSide: fullQuality ? nil : settings.maxSide)
+        let quality = fullQuality ? 2 : settings.jpegQuality
         let stem = source.deletingPathExtension().lastPathComponent
         let startDecimals = start > 0 && start != start.rounded(.down) ? 1 : 0
         let decimals = max(timestampDecimals(settings.interval), startDecimals)
@@ -119,7 +130,7 @@ enum FrameExport {
                 let t = start + Double(i) * settings.interval
                 let (cg, _) = try await gen.image(at: CMTime(seconds: min(t, end - 0.001), preferredTimescale: 600))
                 let file = folder.appendingPathComponent(String(format: "%@ %04d %@.%@", stem, i + 1, formatTimestamp(t, decimals: decimals), format.ext))
-                try encode(cg, as: format, jpegQuality: settings.jpegQuality).write(to: file)
+                try encode(cg, as: format, jpegQuality: quality).write(to: file)
                 progress(Double(i + 1) / Double(count))
             }
         } catch {
