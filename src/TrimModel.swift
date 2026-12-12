@@ -37,6 +37,7 @@ final class TrimModel: ObservableObject {
     @Published var manualSide = 1280
     @Published var manualFPS = ""          // blank = keep source rate
     @Published var compressAudio = true
+    @Published var compressTier: QualityTier?    // set when a recommendation button was used
     private var ffmpeg: Process?
     let player = AVPlayer()
     var log: SessionLog?
@@ -224,11 +225,42 @@ final class TrimModel: ObservableObject {
         return c
     }
 
+    func tiers(for item: TrimItem) -> [QualityTier] {
+        QualityTier.available(width: item.width, height: item.height, sourceFPS: item.fps)
+    }
+
+    func tierMB(_ t: QualityTier, _ item: TrimItem) -> Double {
+        t.targetMB(width: item.width, height: item.height, sourceFPS: item.fps, clipSeconds: item.length, includeAudio: compressAudio)
+    }
+
+    func applyTier(_ t: QualityTier, _ item: TrimItem) {
+        compressAuto = true; compressTier = t; compressTargetMB = tierMB(t, item)
+    }
+
+    /// Keeps a chosen tier's target in step with trim and audio changes; drops it if the target was typed over.
+    func syncTier(_ item: TrimItem) {
+        guard let t = compressTier else { return }
+        compressTargetMB = tierMB(t, item)
+    }
+
+    /// The tier in effect: chosen, Auto on, and the target still equals that tier's size.
+    func activeTier(_ item: TrimItem) -> QualityTier? {
+        guard compressAuto, let t = compressTier, abs(compressTargetMB - tierMB(t, item)) < 0.05 else { return nil }
+        return t
+    }
+
     /// The size and frame rate that will be used, plus any problem or warning.
     func compressSummary(for item: TrimItem) -> (side: Int, fps: Double?, text: String, problem: String?) {
         let clip = item.length
         let c = compressSettings(for: item)
         let srcMax = max(item.width, item.height)
+        if let t = activeTier(item) {
+            let f = t.effectiveFPS(sourceFPS: item.fps)
+            let keep = item.fps > 0 && abs(f - item.fps) < 0.01
+            let text = String(format: "%@: %d px long side at %@ fps, about %.1f Mbps video", t.name, t.longSide,
+                              f == f.rounded() ? String(Int(f)) : String(format: "%.1f", f), c.videoBitrate(clipSeconds: clip) / 1e6)
+            return (t.longSide, keep ? nil : f, text, c.problem(clipSeconds: clip))
+        }
         if compressAuto {
             var auto = c; auto.fps = nil
             if let p = auto.problem(clipSeconds: clip) { return (0, nil, p, p) }

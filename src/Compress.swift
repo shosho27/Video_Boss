@@ -92,3 +92,48 @@ enum CompressCommand {
         return args
     }
 }
+
+/// Known-usable outputs: the size each needs so H.264 stays clean (AutoPlan's 0.08 bits per pixel per frame).
+struct QualityTier: Identifiable, Equatable {
+    let name: String
+    let longSide: Int
+    let fps: Double
+    var id: String { name }
+
+    static let small = QualityTier(name: "Small", longSide: 854, fps: 24)
+    static let good = QualityTier(name: "Good", longSide: 1280, fps: 30)
+    static let sharp = QualityTier(name: "Sharp", longSide: 1920, fps: 30)
+
+    /// Tiers that fit the source (never upscale). A source smaller than every tier gets one "Original" tier.
+    static func available(width: Int, height: Int, sourceFPS: Double) -> [QualityTier] {
+        let srcMax = max(width, height)
+        guard srcMax > 0 else { return [small, good, sharp] }
+        let fit = [small, good, sharp].filter { $0.longSide <= srcMax }
+        if !fit.isEmpty { return fit }
+        let f = sourceFPS > 0 ? min(sourceFPS, 30) : 30
+        return [QualityTier(name: "Original", longSide: srcMax, fps: f)]
+    }
+
+    func shortSide(width: Int, height: Int) -> Int {
+        let srcMax = max(width, height), srcMin = min(width, height)
+        let ratio = srcMax > 0 && srcMin > 0 ? Double(srcMin) / Double(srcMax) : 9.0 / 16.0
+        return Int((Double(longSide) * ratio).rounded())
+    }
+
+    /// Frame rate used: the tier's, but never above the source's.
+    func effectiveFPS(sourceFPS: Double) -> Double { sourceFPS > 0 ? min(fps, sourceFPS) : fps }
+
+    /// MB target that gives this tier clean quality for a clip, rounded up to 0.1 MB (at least 0.5).
+    func targetMB(width: Int, height: Int, sourceFPS: Double, clipSeconds: Double, includeAudio: Bool) -> Double {
+        let pixels = Double(longSide) * Double(shortSide(width: width, height: height))
+        let videoBPS = pixels * effectiveFPS(sourceFPS: sourceFPS) * AutoPlan.bppX264
+        let totalBits = (videoBPS + (includeAudio ? CompressSettings.audioBPS : 0)) * clipSeconds
+        let mb = totalBits / 8 / 1_048_576 / CompressSettings.sizeHeadroom
+        return max(0.5, (mb * 10).rounded(.up) / 10)
+    }
+
+    func label(width: Int, height: Int, sourceFPS: Double) -> String {
+        let f = effectiveFPS(sourceFPS: sourceFPS)
+        return "\(shortSide(width: width, height: height))p\(f == f.rounded() ? String(Int(f)) : String(format: "%.1f", f))"
+    }
+}

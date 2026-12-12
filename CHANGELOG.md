@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Compress recommendations: Small (480p24), Good (720p30) and Sharp (1080p30) buttons show the MB each needs for the current trim so H.264 stays clean (0.08 bits per pixel per frame); clicking one sets the target and encodes exactly that size/frame rate. Tiers above the source are hidden; a source smaller than all tiers gets one Original tier. Targets follow trim and audio changes. A typed target below Small shows a warning.
+- Tested here on the 30 s 1080p30 test video: Small 3.4 MB target -> 3.12 MB at 854×480 24 fps; Good 8.9 -> 8.20 MB at 1280×720 30 fps; Sharp 19.6 -> 18.03 MB at 1920×1080 30 fps. Not yet tested: the buttons in the app.
+
 ## 0.6.0 - 2026-12-12
 - Compress MP4 (Trim & Prepare): shrinks the trimmed range to an editable MB target (default 9.5). Auto picks resolution and frame rate (lowers frame rate before resolution, never upscales); Manual sets longest side and an FPS cap that never raises the source rate; optional mono audio. Same planner and libx264 settings as the Android app. Needs ffmpeg (Homebrew).
 - Tested here on a 30 s 1080p30 test video: 2 MB target gave 1.82 MB (960×540, 15 fps), 9.5 MB target gave 8.76 MB (1280×720, 30 fps), both with mono AAC. Confirmed by Shane: Compress works (tested with the 1080p test video).

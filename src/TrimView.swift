@@ -220,6 +220,19 @@ private struct CompressPanel: View {
         let summary = model.compressSummary(for: item)
         GroupBox("Compress MP4") {
             VStack(alignment: .leading, spacing: 6) {
+                if item.duration > 0 {
+                    HStack(spacing: 6) {
+                        Text("Recommended").foregroundStyle(.secondary)
+                        ForEach(model.tiers(for: item)) { t in
+                            let label = "\(t.name) · \(t.label(width: item.width, height: item.height, sourceFPS: item.fps)) · \(String(format: "%.1f", model.tierMB(t, item))) MB"
+                            if model.activeTier(item) == t {
+                                Button(label) { model.applyTier(t, item) }.buttonStyle(.borderedProminent)
+                            } else {
+                                Button(label) { model.applyTier(t, item) }.buttonStyle(.bordered)
+                            }
+                        }
+                    }.controlSize(.small)
+                }
                 HStack(spacing: 10) {
                     Text("Target")
                     TextField("", value: $model.compressTargetMB, format: .number.precision(.fractionLength(0...2)))
@@ -240,9 +253,18 @@ private struct CompressPanel: View {
                     }
                 }
                 Text(summary.text).font(.caption).foregroundStyle(summary.problem == nil ? Color.secondary : Color.red)
+                if model.activeTier(item) == nil && model.compressAuto,
+                   let small = model.tiers(for: item).first, model.compressTargetMB < model.tierMB(small, item) {
+                    Text("Below the \(small.name) recommendation (\(String(format: "%.1f", model.tierMB(small, item))) MB): the picture will be soft.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 Text("Uses the trimmed range. Source \(item.width)×\(item.height), \(item.fps > 0 ? String(format: "%g fps", (item.fps * 100).rounded() / 100) : "unknown fps").")
                     .font(.caption).foregroundStyle(.tertiary)
             }.padding(4)
         }
+        .onChange(of: item.start) { _, _ in model.syncTier(item) }
+        .onChange(of: item.end) { _, _ in model.syncTier(item) }
+        .onChange(of: model.compressAudio) { _, _ in model.syncTier(item) }
+        .onChange(of: model.compressAuto) { _, auto in if !auto { model.compressTier = nil } }
     }
 }
