@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Trim & Prepare: open several videos (or drop them, or send from Download), queue list, player, thumbnail strip with start/end handles and scrubbing, play strictly within the range, typed Start/End times with ±0.1s/±1s nudges, Save clip as a separate high-quality MP4 next to the source (never modifies the original), progress and cancel.
+- Tested here: the export settings cut a 2.3–8.7 s range to exactly 6.4 s, kept 320×240 and H.264/AAC. Not yet tested: the trimmer UI itself.
+
 ## 0.3.0 - 2026-12-12
 - Transcript tab: choose or send a downloaded file, local Whisper transcription, model download with checksum, timestamps toggle, copy, export TXT/SRT. Confirmed by Shane: Transcribe works (model download and transcription run). Also tested here: audio decode incl. Opus via ffmpeg, SRT timestamps. Not specifically confirmed by Shane: the H.264/AAC download change, Export TXT/SRT, the accuracy (small.en) model.
 - Downloads now prefer H.264 + AAC so MP4s play in QuickTime (previously Best could pick AV1 + Opus). Side effect: Best is capped at what YouTube offers as H.264, usually 1080p.

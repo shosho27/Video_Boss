@@ -20,6 +20,7 @@ struct DownloadView: View {
                 Button("Download") { model.start() }.keyboardShortcut(.defaultAction).disabled(model.isRunning)
                 Button("Cancel") { model.cancel() }.disabled(!model.isRunning)
                 Spacer()
+                Button("Trim / Compress") { if let f = model.savedFile { app.pendingTrim = [f]; app.tab = 2 } }.disabled(model.savedFile == nil)
                 Button("Transcribe") { app.pendingTranscript = model.savedFile; app.tab = 1 }.disabled(model.savedFile == nil)
                 Button("Show in Finder") { model.reveal() }.disabled(model.savedFile == nil)
                 Button("Folder") { model.openFolder() }

@@ -1,0 +1,185 @@
+import SwiftUI
+import AVKit
+import UniformTypeIdentifiers
+
+struct PlayerView: NSViewRepresentable {
+    let player: AVPlayer
+    func makeNSView(context: Context) -> AVPlayerView {
+        let v = AVPlayerView(); v.player = player; v.controlsStyle = .none; v.videoGravity = .resizeAspect; return v
+    }
+    func updateNSView(_ v: AVPlayerView, context: Context) { if v.player !== player { v.player = player } }
+}
+
+struct TrimView: View {
+    @EnvironmentObject var log: SessionLog
+    @EnvironmentObject var app: AppState
+    @StateObject private var model = TrimModel()
+    @State private var dropTargeted = false
+
+    var body: some View {
+        HSplitView {
+            queue.frame(minWidth: 180, idealWidth: 210, maxWidth: 280)
+            editor.frame(minWidth: 460)
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { Task { @MainActor in model.add([url]) } }
+                }
+            }
+            return true
+        }
+        .overlay { if dropTargeted { RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 3) } }
+        .onAppear { model.log = log; takePending() }
+        .onChange(of: app.pendingTrim) { _, _ in takePending() }
+    }
+
+    private func takePending() {
+        if !app.pendingTrim.isEmpty { model.add(app.pendingTrim); app.pendingTrim = [] }
+    }
+
+    private var queue: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button(model.items.isEmpty ? "Open videos…" : "+ Add") { model.openVideos() }.disabled(model.busy)
+                Spacer()
+            }
+            List(selection: Binding(get: { model.selectedID }, set: { model.select($0) })) {
+                ForEach(model.items) { item in
+                    QueueRow(item: item).tag(item.id)
+                        .contextMenu { Button("Remove") { model.remove(item.id) } }
+                }
+            }
+            .listStyle(.inset)
+            if model.items.isEmpty {
+                Text("Or drop videos here.").font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(8)
+    }
+
+    @ViewBuilder private var editor: some View {
+        if let item = model.selected {
+            ItemEditor(item: item, model: model)
+        } else {
+            VStack(spacing: 8) {
+                Text("Trim & Prepare").font(.title3.bold())
+                Text("Open videos, or send one from the Download tab.").foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct QueueRow: View {
+    @ObservedObject var item: TrimItem
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.name).lineLimit(1).truncationMode(.middle)
+            Text(item.loadError ?? (item.duration > 0 ? "\(TimeFormat.string(item.start))–\(TimeFormat.string(item.end))" : "Loading…"))
+                .font(.caption).foregroundStyle(item.loadError == nil ? Color.secondary : Color.red)
+        }
+    }
+}
+
+private struct ItemEditor: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PlayerView(player: model.player).frame(minHeight: 200).background(Color.black)
+            TrimStrip(item: item, model: model).frame(height: 64)
+            HStack(spacing: 14) {
+                Button(model.isPlaying ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
+                Text(TimeFormat.string(model.playhead)).monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Text("Clip length \(TimeFormat.string(item.length))").monospacedDigit()
+                Button("Reset") { model.resetRange() }
+            }
+            HStack(alignment: .top, spacing: 24) {
+                TimeEditor(label: "Start", value: item.start, set: model.setStart)
+                TimeEditor(label: "End", value: item.end, set: model.setEnd)
+            }
+            HStack {
+                Button("Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
+                Button("Cancel") { model.cancel() }.disabled(!model.busy)
+                Spacer()
+                Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
+            }
+            if model.busy { ProgressView(value: model.progress) }
+            Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+        }.padding(10)
+    }
+}
+
+/// Thumbnail strip with draggable start/end handles; dragging inside scrubs the playhead.
+private struct TrimStrip: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+    private let handle: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let d = max(item.duration, 0.001)
+            let x = { (t: Double) -> CGFloat in CGFloat(t / d) * w }
+            let t = { (px: CGFloat) -> Double in Double(min(max(0, px), w) / w) * d }
+            ZStack(alignment: .topLeading) {
+                HStack(spacing: 0) {
+                    ForEach(Array(item.thumbnails.enumerated()), id: \.offset) { _, img in
+                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
+                            .frame(width: w / CGFloat(max(1, item.thumbnails.count)), height: h).clipped()
+                    }
+                }
+                .frame(width: w, height: h).background(Color.gray.opacity(0.3))
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { g in model.seek(t(g.location.x)) })
+                // dim outside the range
+                Rectangle().fill(.black.opacity(0.55)).frame(width: x(item.start), height: h)
+                Rectangle().fill(.black.opacity(0.55)).frame(width: max(0, w - x(item.end)), height: h).offset(x: x(item.end))
+                // selected range outline
+                Rectangle().stroke(Color.yellow, lineWidth: 3)
+                    .frame(width: max(0, x(item.end) - x(item.start)), height: h).offset(x: x(item.start))
+                    .allowsHitTesting(false)
+                // playhead
+                Rectangle().fill(.white).frame(width: 2, height: h + 6).offset(x: x(model.playhead) - 1, y: -3)
+                    .allowsHitTesting(false)
+                handleView.offset(x: x(item.start) - handle, y: 0)
+                    .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setStart(t(g.location.x)) })
+                handleView.offset(x: x(item.end), y: 0)
+                    .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setEnd(t(g.location.x)) })
+            }
+            .coordinateSpace(name: "strip")
+        }
+    }
+
+    private var handleView: some View {
+        RoundedRectangle(cornerRadius: 3).fill(Color.yellow).frame(width: handle)
+            .overlay(Capsule().fill(.black.opacity(0.6)).frame(width: 2, height: 18))
+    }
+}
+
+private struct TimeEditor: View {
+    let label: String
+    let value: Double
+    let set: (Double) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).frame(width: 36, alignment: .leading)
+                TextField("", text: $text).frame(width: 90).monospacedDigit().focused($focused)
+                    .onSubmit { if let v = TimeFormat.parse(text) { set(v) }; text = TimeFormat.string(value) }
+            }
+            HStack(spacing: 4) {
+                ForEach([-1.0, -0.1, 0.1, 1.0], id: \.self) { step in
+                    Button(step > 0 ? "+\(step == 1 ? "1" : "0.1")s" : "\(step == -1 ? "−1" : "−0.1")s") { set(value + step) }
+                        .controlSize(.small)
+                }
+            }
+        }
+        .onAppear { text = TimeFormat.string(value) }
+        .onChange(of: value) { _, v in if !focused { text = TimeFormat.string(v) } }
+    }
+}

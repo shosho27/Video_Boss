@@ -8,7 +8,7 @@ WHISPER_CLI="${WHISPER_CLI:-../Duly-Noted/build/whisper-mac/bin/whisper-cli}"
 if [ -x "$WHISPER_CLI" ]; then cp "$WHISPER_CLI" "$APP/Contents/Helpers/whisper-cli"; codesign --force --sign - "$APP/Contents/Helpers/whisper-cli"
 else echo "WARNING: whisper-cli not found at $WHISPER_CLI; transcription will be unavailable."; fi
 xcrun swiftc -swift-version 5 -O -parse-as-library -target "$(uname -m)-apple-macos14.2" src/*.swift \
-  -framework SwiftUI -framework AppKit -framework AVFoundation -framework AudioToolbox \
+  -framework SwiftUI -framework AppKit -framework AVFoundation -framework AVKit -framework AudioToolbox \
   -o "$APP/Contents/MacOS/VideoBoss"
 cp Info.plist "$APP/Contents/Info.plist"
 ICONSET="dist/VideoBoss.iconset"
