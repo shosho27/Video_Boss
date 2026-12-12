@@ -17,7 +17,7 @@ enum AudioDecode {
         do { try viaCoreAudio(from: source, to: wav) }
         catch {
             guard let ffmpeg = Tools.find("ffmpeg") else {
-                throw VBError(message: "macOS can't decode this file's audio (\(error.localizedDescription)) and ffmpeg isn't installed (brew install ffmpeg).")
+                throw VBError(message: "macOS can't decode this file's audio (\(error.localizedDescription)) and ffmpeg is missing from Video Boss.")
             }
             try? FileManager.default.removeItem(at: wav)
             let p = Process(); p.executableURL = URL(fileURLWithPath: ffmpeg)

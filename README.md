@@ -6,10 +6,11 @@ download, transcript, trim, compress, Frames PDF, plus Whisper transcription (fr
 
 **Version 0.10.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript tab (local Whisper, English) works; Shane confirmed it 2026-12-12. Transcript from a link (captions) works; Shane confirmed it 2026-12-12. Trim & Prepare: trimmer and Save clip work; Shane confirmed them 2026-12-12. Combine (join queued videos, each trimmed) and Split at markers work; Shane confirmed them 2026-12-12. Compress MP4 works; Shane confirmed it 2026-12-12. Small/Good/Sharp recommendations work; Shane confirmed them 2026-12-12. Export frames (PNG/JPEG, Full quality) and Save frame work; Shane confirmed them 2026-12-12; batch mode works; Shane confirmed it 2026-12-12. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
 
-Downloads use `yt-dlp` and `ffmpeg` found in the app's `Contents/Helpers` or Homebrew (`brew install yt-dlp ffmpeg`). Bundling them in the app is not done yet: Homebrew's yt-dlp is a Python script and can't be copied as is.
 
 
 ## Build and release
+Everything Video Boss runs is bundled inside the app (whisper-cli, ffmpeg, deno, yt-dlp); nothing is needed from Homebrew. `build_app.sh` runs `Scripts/fetch_tools.sh`, which downloads the pinned, checksum-verified helpers into `build/vendor` once. whisper-cli still comes from the sibling Duly-Noted build. Third-party licenses: `Licenses/`.
+
 ```
 ./build_app.sh   # -> dist/Video Boss.app
 ./release.sh     # bump Info.plist + VERSION first; publishes GitHub release v<version> with zip + version.json

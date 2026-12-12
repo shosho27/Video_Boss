@@ -7,6 +7,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 WHISPER_CLI="${WHISPER_CLI:-../Duly-Noted/build/whisper-mac/bin/whisper-cli}"
 if [ -x "$WHISPER_CLI" ]; then cp "$WHISPER_CLI" "$APP/Contents/Helpers/whisper-cli"; codesign --force --sign - "$APP/Contents/Helpers/whisper-cli"
 else echo "WARNING: whisper-cli not found at $WHISPER_CLI; transcription will be unavailable."; fi
+# Bundled helpers (ffmpeg, deno, yt-dlp), pinned by checksum; Video Boss needs nothing from Homebrew.
+Scripts/fetch_tools.sh >/dev/null
+for t in ffmpeg deno yt-dlp; do
+  cp "build/vendor/bin/$t" "$APP/Contents/Helpers/$t"
+  codesign --force --sign - "$APP/Contents/Helpers/$t"
+done
+mkdir -p "$APP/Contents/Resources/Licenses"; cp Licenses/* "$APP/Contents/Resources/Licenses/"
 xcrun swiftc -swift-version 5 -O -parse-as-library -target "$(uname -m)-apple-macos14.2" src/*.swift \
   -framework SwiftUI -framework AppKit -framework AVFoundation -framework AVKit -framework AudioToolbox \
   -o "$APP/Contents/MacOS/VideoBoss"

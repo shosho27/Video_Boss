@@ -182,7 +182,7 @@ enum CaptionFetcher {
     }
 
     private static func ytdlpSubs(_ url: String, langs: String, dir: URL) async throws -> (title: String?, files: [String], code: Int32, log: String) {
-        guard let ytdlp = Tools.find("yt-dlp") else { throw VBError(message: "yt-dlp not found. Install it with: brew install yt-dlp") }
+        guard let ytdlp = Tools.find("yt-dlp") else { throw VBError(message: "yt-dlp is missing from Video Boss. Reinstall the app.") }
         let marker = "VBTITLE "
         let p = Process()
         p.executableURL = URL(fileURLWithPath: ytdlp)

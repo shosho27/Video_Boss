@@ -17,6 +17,7 @@ final class AppState: ObservableObject {
     @Published var checking = false
     @Published var updateStatus = ""
     @Published var ytdlpVersion: String?
+    @Published var ytdlpChecked = false
 
     func checkForUpdate(log: SessionLog) async {
         do {
@@ -30,7 +31,11 @@ final class AppState: ObservableObject {
         log.add(updateStatus)
     }
 
-    func refreshYtdlpVersion() async { ytdlpVersion = await Task.detached { YtDlpUpdater.currentVersion() }.value }
+    func refreshYtdlpVersion(log: SessionLog? = nil) async {
+        let r = await Task.detached { YtDlpUpdater.versionCheck() }.value
+        ytdlpVersion = r.version; ytdlpChecked = true
+        if let p = r.problem { log?.add("yt-dlp check: \(p)") } else if let v = r.version { log?.add("yt-dlp \(v) at \(Tools.find("yt-dlp") ?? "")") }
+    }
 
     /// One button: brings yt-dlp up to date, then looks for a newer Video Boss.
     func checkAll(log: SessionLog) {

@@ -41,13 +41,20 @@ enum Net {
     }
 }
 
-/// Keeps a checksum-verified standalone yt-dlp in Application Support; Tools.find prefers it over Homebrew.
+/// Keeps a checksum-verified standalone yt-dlp in Application Support; Tools.find prefers it over the bundled copy.
 enum YtDlpUpdater {
     static var managed: URL { SpeechModel.support.appendingPathComponent("bin/yt-dlp") }
 
-    static func currentVersion() -> String? {
-        guard let path = Tools.find("yt-dlp"), let (code, out) = try? Net.run(path, ["--version"]), code == 0 else { return nil }
-        return out.split(separator: "\n").last.map(String.init)
+    static func currentVersion() -> String? { versionCheck().version }
+
+    /// The yt-dlp version in use, or why it couldn't be read.
+    static func versionCheck() -> (version: String?, problem: String?) {
+        guard let path = Tools.find("yt-dlp") else { return (nil, "no yt-dlp in the app or its support folder") }
+        do {
+            let (code, out) = try Net.run(path, ["--version"])
+            guard code == 0 else { return (nil, "\(path) exited \(code): \(out.suffix(300))") }
+            return (out.split(separator: "\n").last.map(String.init), nil)
+        } catch { return (nil, "\(path): \(error.localizedDescription)") }
     }
 
     /// Returns a message for the status line.
@@ -56,10 +63,7 @@ enum YtDlpUpdater {
         guard let tag = (try JSONSerialization.jsonObject(with: json) as? [String: Any])?["tag_name"] as? String else {
             throw VBError(message: "Couldn't read the latest yt-dlp release.")
         }
-        if FileManager.default.isExecutableFile(atPath: managed.path),
-           let (code, out) = try? Net.run(managed.path, ["--version"]), code == 0, out == tag {
-            return "yt-dlp is up to date (\(tag))."
-        }
+        if currentVersion() == tag { return "yt-dlp is up to date (\(tag))." }
         log("Updating yt-dlp to \(tag)")
         let root = "https://github.com/yt-dlp/yt-dlp/releases/download/\(tag)/"
         let sums = String(decoding: try await Net.get(root + "SHA2-256SUMS"), as: UTF8.self)

@@ -297,7 +297,7 @@ final class TrimModel: ObservableObject {
     }
 
     func compress() {
-        guard Tools.find("ffmpeg") != nil else { status = "ffmpeg not found. Install it with: brew install ffmpeg"; return }
+        guard Tools.find("ffmpeg") != nil else { status = "ffmpeg is missing from Video Boss. Reinstall the app."; return }
         // In batch, a chosen recommendation applies to each video at that video's own size.
         let tier = selected.flatMap { activeTier($0) }
         dispatch(label: "Compressing", verb: "Compress") { [unowned self] item in try self.compressJob(item, tier: tier) }

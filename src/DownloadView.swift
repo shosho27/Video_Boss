@@ -26,7 +26,7 @@ struct DownloadView: View {
                 Button("Folder") { model.openFolder() }
             }
             HStack {
-                Text("yt-dlp \(app.ytdlpVersion ?? "not found")").font(.caption).foregroundStyle(.secondary)
+                Text("yt-dlp \(app.ytdlpVersion ?? (app.ytdlpChecked ? "not found" : "checking…"))").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(app.checking ? "Updating…" : "Update Downloader") { app.checkAll(log: log) }
                     .disabled(app.checking || model.isRunning).controlSize(.small)
@@ -37,6 +37,6 @@ struct DownloadView: View {
         }
         .formStyle(.grouped).padding()
         .onAppear { model.log = log }
-        .task { await app.refreshYtdlpVersion() }
+        .task { await app.refreshYtdlpVersion(log: log) }
     }
 }

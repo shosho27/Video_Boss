@@ -71,7 +71,7 @@ final class DownloadModel: ObservableObject {
             status = "Paste a link that starts with http:// or https://"; return
         }
         guard let ytdlp = Tools.find("yt-dlp") else {
-            status = "yt-dlp not found. Install it with: brew install yt-dlp"; log?.add(status); return
+            status = "yt-dlp is missing from Video Boss. Reinstall the app."; log?.add(status); return
         }
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
         catch { status = "Can't create folder: \(error.localizedDescription)"; log?.add(status); return }
