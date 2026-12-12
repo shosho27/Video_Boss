@@ -1,7 +1,7 @@
 # Changelog
 
-## Unreleased (WIP)
-- Transcript tab: choose or send a downloaded file, local Whisper transcription, model download with checksum, timestamps toggle, copy, export TXT/SRT. Tested: audio decode (incl. Opus via ffmpeg) and SRT timestamps. Not yet tested end to end: model download and a full Whisper run.
+## 0.3.0 - 2026-12-12
+- Transcript tab: choose or send a downloaded file, local Whisper transcription, model download with checksum, timestamps toggle, copy, export TXT/SRT. Confirmed by Shane: Transcribe works (model download and transcription run). Also tested here: audio decode incl. Opus via ffmpeg, SRT timestamps. Not specifically confirmed by Shane: the H.264/AAC download change, Export TXT/SRT, the accuracy (small.en) model.
 - Downloads now prefer H.264 + AAC so MP4s play in QuickTime (previously Best could pick AV1 + Opus). Side effect: Best is capped at what YouTube offers as H.264, usually 1080p.
 
 ## 0.2.0 - 2026-12-12
