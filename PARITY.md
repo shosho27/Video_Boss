@@ -12,7 +12,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [x] Save frame: save the frame under the playhead as a full-resolution PNG/JPEG. — confirmed on Android 0.6.1 2026-12-12 (PNG)
 - [ ] Frames as PNG/JPEG images with Full quality instead of PDF, if Shane wants Android to match.
 - [x] Compress recommendations: Small (480p24) / Good (720p30) / Sharp (1080p30) buttons with the MB each needs for the trim. — confirmed on Android 0.6.2 2026-12-12
-- [ ] Prefer H.264 + AAC when downloading (Mac change; check what Android currently picks).
+- [ ] Prefer H.264 + AAC when downloading — built on Android 0.6.3 (it picked AV1/VP9 before), not yet tried on the phone
 - [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
 
 - [x] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — confirmed on Mac 2026-12-12; confirmed on Android 0.6.0 2026-12-12
