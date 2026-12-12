@@ -4,7 +4,7 @@ Native Mac app (SwiftUI) mirroring the combined Android app
 [Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android):
 download, transcript, trim, compress, Frames PDF, plus Whisper transcription (from Duly Noted).
 
-**Version 0.2.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript and Trim & Prepare are placeholders. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
+**Version 0.2.0.** Download tab works (link, quality, custom name, folder, cancel, progress); Shane confirmed it 2026-12-12. Transcript tab (Whisper, local, English) is built and awaiting Shane's test; Trim & Prepare is a placeholder. The repo will be made public when the app is ready, with an in-app updater (custom, via GitHub releases) as a feature.
 
 Downloads use `yt-dlp` and `ffmpeg` found in the app's `Contents/Helpers` or Homebrew (`brew install yt-dlp ffmpeg`). Bundling them in the app is not done yet: Homebrew's yt-dlp is a Python script and can't be copied as is.
 
@@ -21,3 +21,6 @@ Downloads use `yt-dlp` and `ffmpeg` found in the app's `Contents/Helpers` or Hom
 4. Whisper transcription for local files, no-caption videos and podcasts (RSS lookup)
 
 Each checkpoint is shown to Shane running before it is called done.
+
+## Speech engine
+`build_app.sh` copies `whisper-cli` (whisper.cpp, static, Metal) from `../Duly-Noted/build/whisper-mac/bin/` (override with `WHISPER_CLI=`). Models (`base.en` 57 MB, `small.en` 181 MB) download on first use from huggingface.co, are SHA-256 verified, and live in `~/Library/Application Support/Video Boss/Models`. Audio is decoded by macOS, with an ffmpeg fallback for Opus/Vorbis.

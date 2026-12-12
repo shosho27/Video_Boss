@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (WIP)
+- Transcript tab: choose or send a downloaded file, local Whisper transcription, model download with checksum, timestamps toggle, copy, export TXT/SRT. Tested: audio decode (incl. Opus via ffmpeg) and SRT timestamps. Not yet tested end to end: model download and a full Whisper run.
+- Downloads now prefer H.264 + AAC so MP4s play in QuickTime (previously Best could pick AV1 + Opus). Side effect: Best is capped at what YouTube offers as H.264, usually 1080p.
+
 ## 0.2.0 - 2026-12-12
 - Download tab: link, quality (best / 1080p / 720p), optional custom file name, save folder, cancel, progress, show in Finder. Uses yt-dlp and ffmpeg from Helpers or Homebrew.
 - Supplied artwork used as the app icon.

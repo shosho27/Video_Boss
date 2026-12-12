@@ -6,18 +6,26 @@ enum AppInfo {
     }
 }
 
+@MainActor
+final class AppState: ObservableObject {
+    @Published var tab = 0
+    @Published var pendingTranscript: URL?
+}
+
 @main
 struct VideoBossApp: App {
     @StateObject private var log = SessionLog()
+    @StateObject private var app = AppState()
     var body: some Scene {
         WindowGroup("Video Boss") {
-            ContentView().environmentObject(log).frame(minWidth: 760, minHeight: 560)
+            ContentView().environmentObject(log).environmentObject(app).frame(minWidth: 760, minHeight: 560)
         }
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject var log: SessionLog
+    @EnvironmentObject var app: AppState
     @State private var showLog = false
 
     var body: some View {
@@ -27,13 +35,13 @@ struct ContentView: View {
                 Text("v\(AppInfo.version)").foregroundStyle(.secondary)
                 Spacer()
             }.padding()
-            TabView {
+            TabView(selection: $app.tab) {
                 DownloadView()
-                    .tabItem { Text("Download") }
-                placeholder("Transcript", "Captions from a link, or Whisper for audio and video files.")
-                    .tabItem { Text("Transcript") }
+                    .tabItem { Text("Download") }.tag(0)
+                TranscriptView()
+                    .tabItem { Text("Transcript") }.tag(1)
                 placeholder("Trim & Prepare", "Trim, compress to a size target, export Frames PDF.")
-                    .tabItem { Text("Trim & Prepare") }
+                    .tabItem { Text("Trim & Prepare") }.tag(2)
             }
             Divider()
             DisclosureGroup(isExpanded: $showLog) {

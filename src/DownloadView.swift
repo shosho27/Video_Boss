@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DownloadView: View {
     @EnvironmentObject var log: SessionLog
+    @EnvironmentObject var app: AppState
     @StateObject private var model = DownloadModel()
 
     var body: some View {
@@ -19,6 +20,7 @@ struct DownloadView: View {
                 Button("Download") { model.start() }.keyboardShortcut(.defaultAction).disabled(model.isRunning)
                 Button("Cancel") { model.cancel() }.disabled(!model.isRunning)
                 Spacer()
+                Button("Transcribe") { app.pendingTranscript = model.savedFile; app.tab = 1 }.disabled(model.savedFile == nil)
                 Button("Show in Finder") { model.reveal() }.disabled(model.savedFile == nil)
                 Button("Folder") { model.openFolder() }
             }

@@ -1,0 +1,139 @@
+import Foundation
+import AppKit
+import UniformTypeIdentifiers
+
+enum SRT {
+    /// Turns SRT text into "[m:ss] text" lines.
+    static func timestamped(_ srt: String) -> String {
+        var lines: [String] = []
+        for block in srt.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n\n") {
+            let parts = block.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+            guard parts.count >= 3, let arrow = parts[1].range(of: " --> ") else { continue }
+            let start = String(parts[1][..<arrow.lowerBound])         // 00:01:02,500
+            let hms = start.split(separator: ",")[0].split(separator: ":").compactMap { Int($0) }
+            guard hms.count == 3 else { continue }
+            let total = hms[0] * 3600 + hms[1] * 60 + hms[2]
+            let stamp = total >= 3600 ? String(format: "%d:%02d:%02d", total / 3600, total % 3600 / 60, total % 60)
+                                      : String(format: "%d:%02d", total / 60, total % 60)
+            lines.append("[\(stamp)] " + parts[2...].joined(separator: " ").trimmingCharacters(in: .whitespaces))
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+@MainActor
+final class TranscriptModel: ObservableObject {
+    @Published var model: SpeechModel = SpeechModel(rawValue: UserDefaults.standard.string(forKey: "speechModel") ?? "") ?? .standard {
+        didSet { UserDefaults.standard.set(model.rawValue, forKey: "speechModel") }
+    }
+    @Published var source: URL?
+    @Published var busy = false
+    @Published var progress: Double?
+    @Published var status = "English transcription, processed entirely on this Mac."
+    @Published var srt = ""
+    @Published var plain = ""
+    @Published var timestamps = false
+    var log: SessionLog?
+    private var work: Task<Void, Never>?
+    private var process: Process?
+
+    var displayText: String { timestamps ? SRT.timestamped(srt) : plain }
+    var hasResult: Bool { !plain.isEmpty }
+
+    func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio, .movie, .mpeg4Audio]; panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let u = panel.url { source = u; log?.add("Transcript source: \(u.path)") }
+    }
+
+    func start() {
+        guard !busy, let source else { status = "Choose an audio or video file first."; return }
+        busy = true; progress = nil; srt = ""; plain = ""
+        let chosen = model
+        work = Task { [weak self] in
+            do {
+                try await self?.run(source: source, model: chosen)
+            } catch is CancellationError {
+                self?.status = "Cancelled."; self?.log?.add("Transcription cancelled")
+            } catch {
+                self?.status = "Failed: \(error.localizedDescription)"; self?.log?.add("Transcription failed: \(error.localizedDescription)")
+            }
+            self?.busy = false; self?.progress = nil; self?.process = nil
+        }
+    }
+
+    func cancel() { work?.cancel(); process?.terminate(); status = "Cancelling…" }
+
+    private func run(source: URL, model: SpeechModel) async throws {
+        guard let cli = Tools.find("whisper-cli") else {
+            throw VBError(message: "The speech engine (whisper-cli) is missing from this copy of Video Boss.")
+        }
+        if !model.isInstalled { try await install(model) }
+        try Task.checkCancellation()
+
+        let dir = SpeechModel.support.appendingPathComponent("Transcripts/\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let wav = dir.appendingPathComponent("input.wav")
+        defer { try? FileManager.default.removeItem(at: wav) }
+        status = "Preparing audio…"; log?.add("Transcribing \(source.lastPathComponent) with \(model.rawValue)")
+        try await Task.detached { try AudioDecode.toWhisperWAV(from: source, to: wav) }.value
+        try Task.checkCancellation()
+
+        status = "Transcribing on this Mac…"
+        let base = dir.appendingPathComponent("Transcript").path
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: cli)
+        p.arguments = ["-m", model.localURL.path, "-f", wav.path, "-l", "en", "-t", "4", "-otxt", "-osrt", "-of", base, "-sns", "-pp"]
+        let err = Pipe(); p.standardError = err; p.standardOutput = FileHandle.nullDevice
+        let tail = ErrBuffer()
+        err.fileHandleForReading.readabilityHandler = { [weak self] h in
+            guard let s = String(data: h.availableData, encoding: .utf8), !s.isEmpty else { return }
+            tail.append(s)
+            if let r = s.range(of: #"progress =\s*(\d+)%"#, options: .regularExpression),
+               let v = Double(s[r].filter(\.isNumber)) {
+                Task { @MainActor in self?.progress = v / 100; self?.status = "Transcribing… \(Int(v))%" }
+            }
+        }
+        process = p
+        let code: Int32 = try await withCheckedThrowingContinuation { c in
+            p.terminationHandler = { c.resume(returning: $0.terminationStatus) }
+            do { try p.run() } catch { c.resume(throwing: error) }
+        }
+        err.fileHandleForReading.readabilityHandler = nil
+        try Task.checkCancellation()
+        guard code == 0 else { throw VBError(message: "Whisper stopped with code \(code). \(String(tail.text.suffix(400)))") }
+        plain = try String(contentsOf: dir.appendingPathComponent("Transcript.txt"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        srt = try String(contentsOf: dir.appendingPathComponent("Transcript.srt"), encoding: .utf8)
+        status = "Done — \(plain.split(whereSeparator: \.isWhitespace).count) words."
+        log?.add("Transcript ready (\(plain.count) characters)")
+    }
+
+    private func install(_ model: SpeechModel) async throws {
+        status = "Downloading speech model…"; log?.add("Downloading \(model.file) from huggingface.co")
+        let downloader = ModelDownloader()
+        downloader.onProgress = { [weak self] v in
+            Task { @MainActor in self?.progress = v; self?.status = "Downloading speech model · \(Int(v * 100))%" }
+        }
+        let tmp = try await downloader.download(model.url)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        status = "Verifying speech model…"
+        try model.verify(tmp)
+        try FileManager.default.createDirectory(at: model.localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: model.localURL)
+        try FileManager.default.moveItem(at: tmp, to: model.localURL)
+        progress = nil; log?.add("Speech model installed and verified")
+    }
+
+    func copy() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(displayText, forType: .string); status = "Copied." }
+
+    func export(srt asSRT: Bool) {
+        let panel = NSSavePanel()
+        let stem = source?.deletingPathExtension().lastPathComponent ?? "Transcript"
+        panel.nameFieldStringValue = stem + (asSRT ? ".srt" : ".txt")
+        panel.allowedContentTypes = [asSRT ? UTType(filenameExtension: "srt") ?? .plainText : .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try (asSRT ? srt : displayText).write(to: url, atomically: true, encoding: .utf8); log?.add("Exported \(url.path)") }
+        catch { status = "Export failed: \(error.localizedDescription)" }
+    }
+}

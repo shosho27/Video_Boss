@@ -6,9 +6,10 @@ enum Quality: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var format: String {
         switch self {
-        case .best: return "bv*+ba/b"
-        case .p1080: return "bv*[height<=1080]+ba/b[height<=1080]"
-        case .p720: return "bv*[height<=720]+ba/b[height<=720]"
+        // Prefer H.264 + AAC so the MP4 plays in QuickTime and edits in AVFoundation; fall back to anything.
+        case .best: return "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/bv*+ba/b"
+        case .p1080: return "bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]/bv*[height<=1080]+ba/b[height<=1080]"
+        case .p720: return "bv*[vcodec^=avc1][height<=720]+ba[acodec^=mp4a]/bv*[height<=720]+ba/b[height<=720]"
         }
     }
 }
