@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (WIP)
+## 0.10.0 - 2026-12-12
 - Transcript from a link (captions): paste a link and Get transcript to get the video's own captions as text without downloading it. YouTube uses a direct request first, then falls back to yt-dlp; other sites use yt-dlp (English first, then any language). Human-written English is preferred over auto-generated. Timestamps toggle, Copy, Export TXT/SRT work for both captions and Whisper. Ported from the Android app.
-- Tested here: VTT/SRT/JSON3 parsing, rolling-caption dedupe, entity cleanup, track picking; "Me at the zoo" returned 6 lines via YouTube direct, and the yt-dlp fallback arguments wrote en.json3 which parsed to the same 6 lines. Not yet tested: the link section in the app, and non-YouTube sites.
+- Tested here: VTT/SRT/JSON3 parsing, rolling-caption dedupe, entity cleanup, track picking; "Me at the zoo" returned 6 lines via YouTube direct, and the yt-dlp fallback arguments wrote en.json3 which parsed to the same 6 lines. Confirmed by Shane: transcript from a link works. Not specifically tested: non-YouTube sites.
 
 ## 0.9.0 - 2026-12-12
 - Batch: "Apply to all N videos" in the queue makes Save clip, Compress and Export frames run on every queued video one after another, each with its own trim range. Each video shows its result (✓ file or ✗ reason) in the queue; a failure doesn't stop the rest; Cancel stops the batch; one progress bar covers the whole batch. A chosen Compress recommendation applies to each video at its own size and never upscales a smaller video.
