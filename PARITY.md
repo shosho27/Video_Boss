@@ -6,7 +6,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 
 ## Android still needs (built and confirmed on Mac)
 - [x] Local Whisper transcription of downloaded or local audio/video — confirmed on Android 0.5.0 2026-12-12 (Transcribe a file… / Transcribe download)
-- [ ] Combine: join queued videos in order, each trimmed, scaled to fit the first video's frame, silent where there is no audio. Queue reordering.
+- [ ] Combine: join queued videos in order, each trimmed, scaled to fit the first video's frame, silent where there is no audio. Queue reordering. — built on Android 0.7.0 (◀ Earlier / Later ▶ buttons), not yet tried on the phone
 - [x] Split at markers: add markers at the playhead, export one MP4 per section inside the trim range. — confirmed on Android 0.6.4 2026-12-12 (markers listed, not drawn on the timeline)
 - [x] Download → Transcribe hand-off button — confirmed on Android 0.5.0 2026-12-12
 - [x] Save frame: save the frame under the playhead as a full-resolution PNG/JPEG. — confirmed on Android 0.6.1 2026-12-12 (PNG)
