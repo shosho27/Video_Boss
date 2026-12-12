@@ -78,8 +78,7 @@ see [Licenses/THIRD_PARTY_NOTICES.txt](Licenses/THIRD_PARTY_NOTICES.txt), also i
 ## Project notes
 
 - **Status:** every feature above has been tried and confirmed by the maintainer, except: a video with no captions has
-  only been tried with a clip that has no speech; installing an update through Check for Updates hasn't been tried yet;
-  the app hasn't been tried on a Mac that never had Homebrew.
+  only been tried with a clip that has no speech, and the app hasn't been tried on a Mac that never had Homebrew.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version, what was tested and what was confirmed.
 - [PARITY.md](PARITY.md): features kept in step with the companion Android app,
   [Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android).
