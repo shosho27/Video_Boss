@@ -28,7 +28,7 @@ struct ContentView: View {
                 Spacer()
             }.padding()
             TabView {
-                placeholder("Download", "Paste a link, pick quality, save the video.")
+                DownloadView()
                     .tabItem { Text("Download") }
                 placeholder("Transcript", "Captions from a link, or Whisper for audio and video files.")
                     .tabItem { Text("Transcript") }
