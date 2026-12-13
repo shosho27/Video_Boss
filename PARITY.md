@@ -13,7 +13,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [x] Frames as PNG images with Full quality instead of PDF (Shane decided 2026-12-12: no PDF, PNG) — confirmed on Android 0.7.1 2026-12-12
 - [x] Compress recommendations: Small (480p24) / Good (720p30) / Sharp (1080p30) buttons with the MB each needs for the trim. — confirmed on Android 0.6.2 2026-12-12
 - [x] Prefer H.264 + AAC when downloading — confirmed on Android 0.6.3 2026-12-12
-- [ ] Display name "Video Boss" and the new icon, if Shane wants Android renamed.
+- [ ] Display name "Video Boss" and the new icon (Shane chose this 2026-12-12) — built on Android 0.8.0, not yet seen on the phone
 
 - [x] Podcast episode links (Spotify / Apple Podcasts → public RSS audio → Whisper) — confirmed on Mac 2026-12-12; confirmed on Android 0.6.0 2026-12-12
 - [x] No-caption video links fall back to downloading the audio and running Whisper — on Mac since 0.14.0; confirmed on Android 0.5.1 2026-12-12
