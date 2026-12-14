@@ -2,7 +2,7 @@
 
 ## 0.15.0 - 2026-12-14
 - Rotate in Trim & Prepare: two buttons beside Save frame turn the selected video 90° anticlockwise or clockwise (the angle shows next to them). The preview turns, and the turn is applied to Save clip, Split at markers, Combine, Compress and Export frames / Save frame. Each queued video keeps its own rotation, so Apply-to-all batches honour it.
-- Not yet confirmed by Shane. Built here; checked only that it compiles.
+- Confirmed by Shane: rotate works.
 
 ## 0.14.1 - 2026-12-12
 - First public release: the repository is public (Shane approved 2026-12-12), so Check for Updates can see releases.
