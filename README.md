@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.14.1** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.15.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 

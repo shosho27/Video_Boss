@@ -18,6 +18,7 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var result: String?       // last batch outcome for this item
     @Published var resultFailed = false
     @Published var loadError: String?
+    @Published var turns = 0             // clockwise quarter turns applied to every output
     init(url: URL) { self.url = url }
     var name: String { url.lastPathComponent }
     var length: Double { max(0, end - start) }
@@ -99,6 +100,7 @@ final class TrimModel: ObservableObject {
         player.pause()
         if let item = selected {
             player.replaceCurrentItem(with: AVPlayerItem(url: item.url))
+            applyPreviewRotation(item)
             seek(item.start)
         } else {
             player.replaceCurrentItem(with: nil)
@@ -135,6 +137,29 @@ final class TrimModel: ObservableObject {
             item.loadError = error.localizedDescription
             log?.add("Can't open \(item.name): \(error.localizedDescription)")
             if item.id == selectedID { status = "Can't open \(item.name): \(error.localizedDescription)" }
+        }
+    }
+
+    // MARK: Rotate
+
+    /// Turns the selected video by a quarter turn (+1 clockwise, -1 anticlockwise). Applies to the preview and every output.
+    func rotate(_ delta: Int) {
+        guard let item = selected, !busy else { return }
+        item.turns = ((item.turns + delta) % 4 + 4) % 4
+        applyPreviewRotation(item)
+        status = Rotation.label(item.turns) + ". Applies to Save clip, Split, Combine, Compress and frames."
+        log?.add("\(item.name): \(Rotation.label(item.turns))")
+    }
+
+    func applyPreviewRotation(_ item: TrimItem) {
+        guard let current = player.currentItem else { return }
+        let turns = item.turns
+        guard turns != 0 else { current.videoComposition = nil; return }
+        let asset = current.asset
+        Task { @MainActor in
+            if let vc = try? await Rotation.videoComposition(for: asset, turns: turns), self.selectedID == item.id, self.player.currentItem === current {
+                current.videoComposition = vc
+            }
         }
     }
 
@@ -194,12 +219,13 @@ final class TrimModel: ObservableObject {
         let dir = Self.outputFolder(for: item.url)
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " clip", in: dir) + ".mp4")
         log?.add("Save clip \(TimeFormat.string(item.start))–\(TimeFormat.string(item.end)) of \(item.name)")
-        let range = Self.timeRange(item.start, item.end), source = item.url
+        let range = Self.timeRange(item.start, item.end), source = item.url, turns = item.turns
         return { [weak self] in
             guard let session = AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetHighestQuality) else {
                 throw VBError(message: "This video can't be exported by macOS.")
             }
             session.timeRange = range
+            if turns != 0 { session.videoComposition = try await Rotation.videoComposition(for: session.asset, turns: turns) }
             try await self?.export(session, to: out, part: 0, of: 1)
             return [out]
         }
@@ -212,7 +238,7 @@ final class TrimModel: ObservableObject {
             status = "Wait for every video to load, or remove the ones that can't open."; return
         }
         player.pause()
-        let segments = items.map { Segment(url: $0.url, start: $0.start, end: $0.end) }
+        let segments = items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns) }
         let first = items[0].url
         let dir = Self.outputFolder(for: first)
         let out = dir.appendingPathComponent(DownloadName.unique(first.deletingPathExtension().lastPathComponent + " combined", in: dir) + ".mp4")
@@ -316,7 +342,7 @@ final class TrimModel: ObservableObject {
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " compressed", in: dir) + ".mp4")
         let args = CompressCommand.arguments(input: item.url, output: out, start: item.start, clipSeconds: clip,
                                              maxSide: summary.side, fps: summary.fps,
-                                             bitrate: settings.videoBitrate(clipSeconds: clip), includeAudio: settings.includeAudio)
+                                             bitrate: settings.videoBitrate(clipSeconds: clip), includeAudio: settings.includeAudio, turns: item.turns)
         let target = settings.targetMB
         log?.add("Compress \(item.name) to \(String(format: "%.1f", target)) MB: \(summary.text)")
         return { [weak self] in
@@ -380,7 +406,7 @@ final class TrimModel: ObservableObject {
 
     private func framesJob(_ item: TrimItem) throws -> Job {
         if let p = framesSummary(for: item).problem { throw VBError(message: p) }
-        let settings = sampling, format = imageFormat, full = framesFullQuality, source = item.url, start = item.start, end = item.end
+        let settings = sampling, format = imageFormat, full = framesFullQuality, source = item.url, start = item.start, end = item.end, turns = item.turns
         let dir = Self.outputFolder(for: source)
         let stem = source.deletingPathExtension().lastPathComponent
         var name = "\(stem) frames \(FrameExport.fpsLabel(settings.fps))fps", n = 2
@@ -390,7 +416,7 @@ final class TrimModel: ObservableObject {
         let folder = dir.appendingPathComponent(name, isDirectory: true)
         log?.add("Export frames of \(item.name): \(framesSummary(for: item).text)")
         return { [weak self] in
-            let f = try await FrameExport.export(source: source, start: start, end: end, settings: settings, format: format, fullQuality: full, folder: folder) { v in
+            let f = try await FrameExport.export(source: source, start: start, end: end, settings: settings, format: format, fullQuality: full, turns: turns, folder: folder) { v in
                 Task { @MainActor in self?.report(v) }
             }
             return [f]
@@ -401,11 +427,11 @@ final class TrimModel: ObservableObject {
     func saveFrame() {
         guard !busy, let item = selected, item.duration > 0 else { return }
         player.pause()
-        let source = item.url, t = playhead, format = imageFormat, q = sampling.jpegQuality
+        let source = item.url, t = playhead, format = imageFormat, q = sampling.jpegQuality, turns = item.turns
         let dir = Self.outputFolder(for: source)
         log?.add("Save frame at \(TimeFormat.string(t)) of \(item.name) as \(format.rawValue)")
         run(label: "Saving frame") {
-            [try await FrameExport.saveFrame(source: source, time: t, format: format, jpegQuality: q, dir: dir)]
+            [try await FrameExport.saveFrame(source: source, time: t, format: format, jpegQuality: q, dir: dir, turns: turns)]
         }
     }
 
@@ -443,7 +469,7 @@ final class TrimModel: ObservableObject {
             names.append(dir.appendingPathComponent(base + ".mp4"))
         }
         log?.add("Split \(item.name) into \(ranges.count) parts")
-        let source = item.url
+        let source = item.url, turns = item.turns
         run(label: "Splitting into \(ranges.count) parts") { [weak self] in
             var done: [URL] = []
             for (i, r) in ranges.enumerated() {
@@ -452,6 +478,7 @@ final class TrimModel: ObservableObject {
                     throw VBError(message: "This video can't be exported by macOS.")
                 }
                 session.timeRange = Self.timeRange(r.0, r.1)
+                if turns != 0 { session.videoComposition = try await Rotation.videoComposition(for: session.asset, turns: turns) }
                 try await self?.export(session, to: names[i], part: i, of: ranges.count)
                 done.append(names[i])
                 await MainActor.run { self?.log?.add("Saved \(names[i].lastPathComponent) (\(TimeFormat.string(r.0))–\(TimeFormat.string(r.1)))") }

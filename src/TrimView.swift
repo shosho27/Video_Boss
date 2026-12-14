@@ -108,6 +108,11 @@ private struct ItemEditor: View {
             HStack(spacing: 14) {
                 Button(model.isPlaying ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
                 Text(TimeFormat.string(model.playhead)).monospacedDigit().foregroundStyle(.secondary)
+                Button { model.rotate(-1) } label: { Image(systemName: "rotate.left") }
+                    .disabled(model.busy || item.duration == 0).help("Rotate 90° anticlockwise")
+                Button { model.rotate(1) } label: { Image(systemName: "rotate.right") }
+                    .disabled(model.busy || item.duration == 0).help("Rotate 90° clockwise. Applies to Save clip, Split, Combine, Compress and frames")
+                if item.turns != 0 { Text("\(item.turns * 90)°").foregroundStyle(.orange).monospacedDigit() }
                 Button("Save frame") { model.saveFrame() }.disabled(model.busy || item.duration == 0)
                     .help("Saves the frame under the playhead at full resolution as \(model.imageFormat.rawValue)")
                 Spacer()
