@@ -2,7 +2,7 @@
 
 ## 0.16.0 - 2026-12-21
 - Added a bundled standard MCP stdio server and a local MCP toggle for AI clients. Tools inspect the live queue, add files, arrange repeated or reordered source ranges, seek, preview the assembled edit, export, transcribe and read timed subtitles.
-- Tested locally: signed build, MCP handshake and tool discovery, two noncontiguous clips from one source, rejection of an out-of-range edit while preserving the queue, MP4 export, timeline preview command, transcription and SRT retrieval for a tone-only clip. Speech transcription via MCP and other AI clients still need review. The test preview is open for Shane.
+- Tested locally: signed build, MCP handshake and tool discovery, two noncontiguous clips from one source, rejection of an out-of-range edit while preserving the queue, MP4 export, timeline preview command, transcription and SRT retrieval for a tone-only clip and a synthetic spoken sentence. The merged 0.16.0 build exported a rotated 2.5-second, 240 × 320 MP4 with audio from two noncontiguous source ranges. The test preview is open for Shane. Other AI client integrations still need review.
 
 ## 0.15.0 - 2026-12-14
 - Rotate in Trim & Prepare: two buttons beside Save frame turn the selected video 90° anticlockwise or clockwise (the angle shows next to them). The preview turns, and the turn is applied to Save clip, Split at markers, Combine, Compress and Export frames / Save frame. Each queued video keeps its own rotation, so Apply-to-all batches honour it.
