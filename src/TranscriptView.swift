@@ -3,7 +3,7 @@ import SwiftUI
 struct TranscriptView: View {
     @EnvironmentObject var log: SessionLog
     @EnvironmentObject var app: AppState
-    @StateObject private var model = TranscriptModel()
+    @ObservedObject var model: TranscriptModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

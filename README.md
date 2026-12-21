@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.14.1** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.15.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -37,6 +37,37 @@ cloud service, nothing to install besides the app.
 - **Check for Updates** in the header updates the downloader engine (yt-dlp, checksum-verified) and installs new Video
   Boss versions from this repository's releases.
 - The version number and a session log with **Copy log**, for sharing what happened.
+
+## Control Video Boss with AI (MCP)
+
+Open Video Boss and leave the **MCP** switch in the header enabled. Video Boss includes a standard local
+Model Context Protocol (MCP) stdio server, usable by any client supporting MCP stdio servers. No network
+server or separate runtime is required.
+
+Add this server to your AI client's MCP configuration (adjust the app path to the installed location):
+
+```json
+{
+  "mcpServers": {
+    "video-boss": {
+      "command": "/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP",
+      "args": []
+    }
+  }
+}
+```
+
+In Codex CLI, for example:
+
+```sh
+codex mcp add video-boss -- "/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP"
+```
+
+Restart the client after configuration. The AI can inspect the open queue, add local files, set an ordered timeline
+of source ranges (including multiple cuts from one source), select and seek clips, preview the assembled edit,
+export a new MP4, start local transcription, read SRT subtitles and cancel active work. It can poll status for
+export/transcription progress and results. Source files remain intact. Disable the MCP switch to stop incoming
+requests. Clients run under your macOS user account and can access the files you authorize them to use.
 
 ## Install
 

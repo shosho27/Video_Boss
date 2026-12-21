@@ -89,6 +89,45 @@ final class TrimModel: ObservableObject {
         }
     }
 
+    /// Validate each source once before replacing the current queue.
+    func replaceTimeline(_ segments: [Segment]) async throws {
+        var sources: [URL: TrimItem] = [:]
+        var replacement: [TrimItem] = []
+        for segment in segments {
+            let source: TrimItem
+            if let loaded = sources[segment.url] {
+                source = loaded
+            } else if let loaded = items.first(where: { $0.url == segment.url && $0.duration > 0 && $0.loadError == nil }) {
+                source = loaded
+                sources[segment.url] = loaded
+            } else {
+                source = TrimItem(url: segment.url)
+                await load(source, includeThumbnails: false)
+                sources[segment.url] = source
+            }
+            guard source.loadError == nil, segment.end <= source.duration else {
+                throw VBError(message: source.loadError ?? "Range exceeds duration of \(source.name).")
+            }
+            let item = TrimItem(url: source.url)
+            item.duration = source.duration; item.width = source.width; item.height = source.height
+            item.fps = source.fps; item.thumbnails = source.thumbnails
+            item.start = segment.start; item.end = segment.end
+            replacement.append(item)
+        }
+        try Task.checkCancellation()
+        guard !busy else { throw VBError(message: "An export is running.") }
+        items = replacement
+        select(replacement.first?.id)
+        status = "Timeline: \(replacement.count) clips"
+        log?.add("MCP timeline: \(replacement.count) segments")
+        for (url, source) in sources where source.thumbnails.isEmpty {
+            Task {
+                await loadThumbnails(source)
+                for item in replacement where item.url == url { item.thumbnails = source.thumbnails }
+            }
+        }
+    }
+
     func remove(_ id: UUID) {
         items.removeAll { $0.id == id }
         if selectedID == id { select(items.first?.id) }
@@ -105,7 +144,7 @@ final class TrimModel: ObservableObject {
         }
     }
 
-    private func load(_ item: TrimItem) async {
+    private func load(_ item: TrimItem, includeThumbnails: Bool = true) async {
         let asset = AVURLAsset(url: item.url)
         do {
             let d = try await asset.load(.duration).seconds
@@ -117,25 +156,31 @@ final class TrimModel: ObservableObject {
             let oriented = CGRect(origin: .zero, size: natural).applying(transform)
             item.width = Int(abs(oriented.width).rounded()); item.height = Int(abs(oriented.height).rounded()); item.fps = Double(rate)
             if item.id == selectedID { status = "\(item.name) · \(TimeFormat.string(d))" }
-            let gen = AVAssetImageGenerator(asset: asset)
-            gen.appliesPreferredTrackTransform = true
-            gen.maximumSize = CGSize(width: 240, height: 240)
-            gen.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
-            gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
-            let count = 12
-            var thumbs: [NSImage] = []
-            for i in 0..<count {
-                let t = CMTime(seconds: d * (Double(i) + 0.5) / Double(count), preferredTimescale: 600)
-                if let (cg, _) = try? await gen.image(at: t) {
-                    thumbs.append(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
-                }
-            }
-            item.thumbnails = thumbs
+            if includeThumbnails { await loadThumbnails(item) }
         } catch {
             item.loadError = error.localizedDescription
             log?.add("Can't open \(item.name): \(error.localizedDescription)")
             if item.id == selectedID { status = "Can't open \(item.name): \(error.localizedDescription)" }
         }
+    }
+
+    private func loadThumbnails(_ item: TrimItem) async {
+        let asset = AVURLAsset(url: item.url)
+        let d = item.duration
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 240, height: 240)
+        gen.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
+        gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+        let count = 12
+        var thumbs: [NSImage] = []
+        for i in 0..<count {
+            let t = CMTime(seconds: d * (Double(i) + 0.5) / Double(count), preferredTimescale: 600)
+            if let (cg, _) = try? await gen.image(at: t) {
+                thumbs.append(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
+            }
+        }
+        item.thumbnails = thumbs
     }
 
     // MARK: Range editing

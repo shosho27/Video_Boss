@@ -8,6 +8,9 @@ enum AppInfo {
 
 @MainActor
 final class AppState: ObservableObject {
+    let trim = TrimModel()
+    let transcript = TranscriptModel()
+    let mcp = MCPBridge()
     @Published var tab = 0
     @Published var pendingTranscript: URL?
     @Published var pendingTrim: [URL] = []
@@ -78,12 +81,14 @@ struct ContentView: View {
     @EnvironmentObject var log: SessionLog
     @EnvironmentObject var app: AppState
     @State private var showLog = false
+    @AppStorage("mcpEnabled") private var mcpEnabled = true
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Video Boss").font(.title2.bold())
                 Text("v\(AppInfo.version)").foregroundStyle(.secondary)
+                Toggle("MCP", isOn: $mcpEnabled).toggleStyle(.switch).help("Allow local AI clients to control Video Boss")
                 Spacer()
                 if !app.updateStatus.isEmpty {
                     Text(app.updateStatus).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -99,9 +104,9 @@ struct ContentView: View {
             TabView(selection: $app.tab) {
                 DownloadView()
                     .tabItem { Text("Download") }.tag(0)
-                TranscriptView()
+                TranscriptView(model: app.transcript)
                     .tabItem { Text("Transcript") }.tag(1)
-                TrimView()
+                TrimView(model: app.trim)
                     .tabItem { Text("Trim & Prepare") }.tag(2)
             }
             Divider()
@@ -117,6 +122,10 @@ struct ContentView: View {
         }
         .onAppear { log.add("Video Boss \(AppInfo.version) started") }
         .task { await app.checkForUpdate(log: log) }
+        .task(id: mcpEnabled) {
+            app.trim.log = log; app.transcript.log = log
+            if mcpEnabled { await app.mcp.serve(app: app, log: log) }
+        }
     }
 
     private func placeholder(_ title: String, _ detail: String) -> some View {

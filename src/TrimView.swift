@@ -13,7 +13,7 @@ struct PlayerView: NSViewRepresentable {
 struct TrimView: View {
     @EnvironmentObject var log: SessionLog
     @EnvironmentObject var app: AppState
-    @StateObject private var model = TrimModel()
+    @ObservedObject var model: TrimModel
     @State private var dropTargeted = false
 
     var body: some View {

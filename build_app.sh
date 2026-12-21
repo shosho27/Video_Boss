@@ -13,9 +13,11 @@ for t in ffmpeg deno yt-dlp; do
   codesign --force --sign - "$APP/Contents/Helpers/$t"
 done
 mkdir -p "$APP/Contents/Resources/Licenses"; cp Licenses/* "$APP/Contents/Resources/Licenses/"
-xcrun swiftc -swift-version 5 -O -parse-as-library -target "$(uname -m)-apple-macos14.2" src/*.swift \
+xcrun swiftc -swift-version 5 -O -parse-as-library -target "$(uname -m)-apple-macos14.2" src/*.swift MCP/Transport.swift \
   -framework SwiftUI -framework AppKit -framework AVFoundation -framework AVKit -framework AudioToolbox \
   -o "$APP/Contents/MacOS/VideoBoss"
+xcrun swiftc -O MCP/Transport.swift MCP/main.swift -o "$APP/Contents/Helpers/VideoBossMCP"
+codesign --force --sign - "$APP/Contents/Helpers/VideoBossMCP"
 cp Info.plist "$APP/Contents/Info.plist"
 ICONSET="dist/VideoBoss.iconset"
 rm -rf "$ICONSET"; mkdir -p "$ICONSET"

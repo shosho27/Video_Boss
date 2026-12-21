@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0 - 2026-12-21
+- Added a bundled standard MCP stdio server and a local MCP toggle for AI clients. Tools inspect the live queue, add files, arrange repeated or reordered source ranges, seek, preview the assembled edit, export, transcribe and read timed subtitles.
+- Tested locally: signed build, MCP handshake and tool discovery, two noncontiguous clips from one source, rejection of an out-of-range edit while preserving the queue, MP4 export, timeline preview command, transcription and SRT retrieval for a tone-only clip. Speech transcription via MCP and other AI clients still need review. The test preview is open for Shane.
+
 ## 0.14.1 - 2026-12-12
 - First public release: the repository is public (Shane approved 2026-12-12), so Check for Updates can see releases.
 - Tested here: self-update for real. A running 0.13.0 build clicked Check for Updates, showed "Install Video Boss 0.14.1", installed it (the old app went to the Trash, the new one is signed), relaunched, and now shows v0.14.1 and "Video Boss is up to date". The installed app's binary matches the release download. Confirmed by Shane: the update works.
