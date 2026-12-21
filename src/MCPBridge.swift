@@ -51,7 +51,7 @@ final class MCPBridge {
             return ["version": AppInfo.version, "busy": trim.busy, "progress": trim.progress,
                     "status": trim.status, "outputs": trim.lastOutputs.map(\.path),
                     "selected": trim.items.firstIndex { $0.id == trim.selectedID }.map { $0 + 1 } as Any? ?? NSNull(),
-                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "error": $0.loadError as Any? ?? NSNull()] },
+                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "error": $0.loadError as Any? ?? NSNull()] },
                     "transcriptBusy": transcript.busy, "transcriptStatus": transcript.status]
         case "open_videos":
             guard let paths = args["paths"] as? [String], !paths.isEmpty else { throw fail("Provide paths.") }
@@ -62,7 +62,9 @@ final class MCPBridge {
             for piece in pieces {
                 guard let path = piece["path"] as? String, let start = piece["start"] as? Double, let end = piece["end"] as? Double,
                       start.isFinite, end.isFinite, start >= 0, end - start >= TrimModel.minLength else { throw fail("Invalid segment range.") }
-                segments.append(Segment(url: try file(path), start: start, end: end))
+                let turns = piece["turns"] as? Int ?? 0
+                guard (0...3).contains(turns) else { throw fail("Turns must be between 0 and 3.") }
+                segments.append(Segment(url: try file(path), start: start, end: end, turns: turns))
             }
             try await trim.replaceTimeline(segments)
         case "select_clip":
@@ -105,6 +107,6 @@ final class MCPBridge {
         guard !trim.items.isEmpty, trim.items.allSatisfy({ $0.duration > 0 && $0.loadError == nil && $0.length >= TrimModel.minLength }) else {
             throw VBError(message: "Wait for videos to load or provide valid segments.")
         }
-        return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end) }
+        return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns) }
     }
 }

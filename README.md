@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.15.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.16.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -26,7 +26,7 @@ cloud service, nothing to install besides the app.
 - Show or hide timestamps, copy, export TXT or SRT subtitles, share.
 
 **Trim & Prepare**
-- Trim with a player and in/out points, then **Save clip**.
+- Trim with a player and in/out points, then **Save clip**. Rotate videos in quarter turns.
 - **Combine** several videos (each trimmed) into one, in the order you set.
 - **Split at markers** into one file per section.
 - **Compress** to a target size, with Small (480p) / Good (720p) / Sharp (1080p) suggestions sized for the trim.
@@ -64,7 +64,7 @@ codex mcp add video-boss -- "/Applications/Video Boss.app/Contents/Helpers/Video
 ```
 
 Restart the client after configuration. The AI can inspect the open queue, add local files, set an ordered timeline
-of source ranges (including multiple cuts from one source), select and seek clips, preview the assembled edit,
+of source ranges (including multiple cuts from one source and quarter-turn rotation), select and seek clips, preview the assembled edit,
 export a new MP4, start local transcription, read SRT subtitles and cancel active work. It can poll status for
 export/transcription progress and results. Source files remain intact. Disable the MCP switch to stop incoming
 requests. Clients run under your macOS user account and can access the files you authorize them to use.

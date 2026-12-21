@@ -100,8 +100,9 @@ enum FrameExport {
     }
 
     /// Saves the exact frame at `time`, full resolution, as "name frame HH-MM-SS.s.ext" in `dir`.
-    static func saveFrame(source: URL, time: Double, format: ImageFormat, jpegQuality: Int, dir: URL) async throws -> URL {
-        let (cg, actual) = try await generator(source, maxSide: nil).image(at: CMTime(seconds: time, preferredTimescale: 600))
+    static func saveFrame(source: URL, time: Double, format: ImageFormat, jpegQuality: Int, dir: URL, turns: Int = 0) async throws -> URL {
+        let (raw, actual) = try await generator(source, maxSide: nil).image(at: CMTime(seconds: time, preferredTimescale: 600))
+        let cg = Rotation.rotate(raw, turns: turns)
         let stem = source.deletingPathExtension().lastPathComponent
         var name = "\(stem) frame \(formatTimestamp(actual.seconds, decimals: 2))", n = 2
         while FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(name).\(format.ext)").path) {
@@ -116,7 +117,7 @@ enum FrameExport {
     /// Removes the folder on failure or cancellation. Returns the folder.
     /// `fullQuality`: frames at the video's own resolution (Max side ignored) and best JPEG quality.
     static func export(source: URL, start: Double, end: Double, settings: SamplingSettings, format: ImageFormat,
-                       fullQuality: Bool = false, folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+                       fullQuality: Bool = false, turns: Int = 0, folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let count = settings.expectedFrames(end - start)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let gen = generator(source, maxSide: fullQuality ? nil : settings.maxSide)
@@ -128,7 +129,8 @@ enum FrameExport {
             for i in 0..<count {
                 try Task.checkCancellation()
                 let t = start + Double(i) * settings.interval
-                let (cg, _) = try await gen.image(at: CMTime(seconds: min(t, end - 0.001), preferredTimescale: 600))
+                let (raw, _) = try await gen.image(at: CMTime(seconds: min(t, end - 0.001), preferredTimescale: 600))
+                let cg = Rotation.rotate(raw, turns: turns)
                 let file = folder.appendingPathComponent(String(format: "%@ %04d %@.%@", stem, i + 1, formatTimestamp(t, decimals: decimals), format.ext))
                 try encode(cg, as: format, jpegQuality: quality).write(to: file)
                 progress(Double(i + 1) / Double(count))

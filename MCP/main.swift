@@ -7,7 +7,7 @@ func tool(_ name: String, _ description: String, _ properties: [String: Any] = [
 let string = ["type": "string"]
 let number = ["type": "number"]
 let index = ["type": "integer", "minimum": 1] as [String: Any]
-let segment: [String: Any] = ["type": "object", "properties": ["path": string, "start": number, "end": number],
+let segment: [String: Any] = ["type": "object", "properties": ["path": string, "start": number, "end": number, "turns": ["type": "integer", "minimum": 0, "maximum": 3, "description": "Optional clockwise quarter turns"] as [String: Any]],
                               "required": ["path", "start", "end"], "additionalProperties": false]
 let tools = [
     tool("status", "Read current queue, source paths, ranges, duration, selection, export and transcript status."),
@@ -41,7 +41,7 @@ func send(_ value: [String: Any]) {
     if let data = try? MCPTransport.encode(value), let line = String(data: data, encoding: .utf8) { print(line); fflush(stdout) }
 }
 
-if CommandLine.arguments.contains("--version") { print("Video Boss MCP 0.15.0"); exit(0) }
+if CommandLine.arguments.contains("--version") { print("Video Boss MCP 0.16.0"); exit(0) }
 
 while let line = readLine() {
     guard let request = try? MCPTransport.decode(Data(line.utf8)) else {
@@ -56,7 +56,7 @@ while let line = readLine() {
         let requested = params["protocolVersion"] as? String ?? "2025-06-18"
         let supported = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
         result = ["protocolVersion": supported.contains(requested) ? requested : "2025-06-18",
-                  "capabilities": ["tools": ["listChanged": false]], "serverInfo": ["name": "Video Boss", "version": "0.15.0"]]
+                  "capabilities": ["tools": ["listChanged": false]], "serverInfo": ["name": "Video Boss", "version": "0.16.0"]]
     case "ping": result = [:]
     case "tools/list": result = ["tools": tools]
     case "tools/call":

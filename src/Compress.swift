@@ -77,8 +77,8 @@ enum AutoPlan {
 enum CompressCommand {
     /// ffmpeg arguments matching the Android app's encoder settings (libx264 veryfast, capped VBR, mono AAC).
     static func arguments(input: URL, output: URL, start: Double, clipSeconds: Double,
-                          maxSide: Int, fps: Double?, bitrate: Double, includeAudio: Bool) -> [String] {
-        var filter = "scale=w=\(maxSide):h=\(maxSide):force_original_aspect_ratio=decrease:force_divisible_by=2"
+                          maxSide: Int, fps: Double?, bitrate: Double, includeAudio: Bool, turns: Int = 0) -> [String] {
+        var filter = (Rotation.ffmpegFilter(turns: turns).map { $0 + "," } ?? "") + "scale=w=\(maxSide):h=\(maxSide):force_original_aspect_ratio=decrease:force_divisible_by=2"
         if let fps { filter += String(format: ",fps=%.3f", fps) }
         let b = Int(bitrate)
         var args = ["-hide_banner", "-loglevel", "warning", "-nostdin", "-y"]

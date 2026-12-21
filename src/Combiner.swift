@@ -6,6 +6,7 @@ struct Segment: Sendable {
     let url: URL
     let start: Double
     let end: Double
+    var turns = 0   // extra clockwise quarter turns
 }
 
 enum Combiner {
@@ -31,7 +32,8 @@ enum Combiner {
                 throw VBError(message: "\(seg.url.lastPathComponent) has no video macOS can read.")
             }
             let a = try await asset.loadTracks(withMediaType: .audio).first
-            let (natural, transform, trackRange, fps) = try await v.load(.naturalSize, .preferredTransform, .timeRange, .nominalFrameRate)
+            let (natural, preferred, trackRange, fps) = try await v.load(.naturalSize, .preferredTransform, .timeRange, .nominalFrameRate)
+            let transform = preferred.concatenating(Rotation.transform(turns: seg.turns))
             maxFPS = max(maxFPS, fps)
             let wanted = CMTimeRange(start: CMTime(seconds: seg.start, preferredTimescale: 600),
                                      end: CMTime(seconds: seg.end, preferredTimescale: 600))
