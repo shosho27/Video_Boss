@@ -7,7 +7,7 @@
 - New badge: connected agents (named even behind a security wrapper), job count and what each is doing.
 - Agents are told at once when Video Boss is closed. With two copies open, only one answers.
 - `build_app.sh` selects full Xcode by itself; `VB_OUTPUT` builds a copy elsewhere.
-- Tested with `Scripts/mcp_checks.py` (jobs and guards suites) on made-up media. Awaiting Shane's check; not tried from live agent sessions or with real download sites.
+- Tested with `Scripts/mcp_checks.py` (jobs and guards suites) on made-up media. Shane tested the app and approved removing 0.15.0. Agent downloads from real sites were not checked separately.
 
 ## 0.16.0 - 2026-12-21
 - Added a bundled standard MCP stdio server and a local MCP toggle for AI clients. Tools inspect the live queue, add files, arrange repeated or reordered source ranges, seek, preview the assembled edit, export, transcribe and read timed subtitles.
