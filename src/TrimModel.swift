@@ -50,7 +50,7 @@ final class TrimModel: ObservableObject {
     @Published var samplingPreset: SamplingPreset? = .balanced
     @Published var framesFullQuality = false
     @Published var imageFormat: ImageFormat = ImageFormat(rawValue: UserDefaults.standard.string(forKey: "imageFormat") ?? "") ?? .png {
-        didSet { UserDefaults.standard.set(imageFormat.rawValue, forKey: "imageFormat") }
+        didSet { if !transient { UserDefaults.standard.set(imageFormat.rawValue, forKey: "imageFormat") } }
     }
     let player = AVPlayer()
     var log: SessionLog?
@@ -61,7 +61,13 @@ final class TrimModel: ObservableObject {
 
     static let minLength = 0.1
 
-    init() {
+    /// Agents' jobs use their own model, which saves to its own folder and leaves the window's settings alone.
+    private let transient: Bool
+    var outputOverride: URL?
+
+    init(transient: Bool = false) {
+        self.transient = transient
+        if transient { return }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -91,7 +97,7 @@ final class TrimModel: ObservableObject {
     }
 
     /// Validate each source once before replacing the current queue.
-    func replaceTimeline(_ segments: [Segment]) async throws {
+    func replaceTimeline(_ segments: [Segment], ifStill unchanged: () -> Bool = { true }) async throws {
         var sources: [URL: TrimItem] = [:]
         var replacement: [TrimItem] = []
         for segment in segments {
@@ -117,9 +123,11 @@ final class TrimModel: ObservableObject {
         }
         try Task.checkCancellation()
         guard !busy else { throw VBError(message: "An export is running.") }
+        guard unchanged() else { throw VBError(message: "The window's queue changed while the videos loaded, so nothing was replaced. Read status again.") }
         items = replacement
         select(replacement.first?.id)
         status = "Timeline: \(replacement.count) clips"
+        if transient { return }
         log?.add("MCP timeline: \(replacement.count) segments")
         for (url, source) in sources where source.thumbnails.isEmpty {
             Task {
@@ -256,12 +264,14 @@ final class TrimModel: ObservableObject {
         return movies
     }
 
+    private func folder(for source: URL) -> URL { outputOverride ?? Self.outputFolder(for: source) }
+
     typealias Job = @MainActor () async throws -> [URL]
 
     func saveClip() { dispatch(label: "Saving clip", verb: "Save clip", clipJob) }
 
     private func clipJob(_ item: TrimItem) throws -> Job {
-        let dir = Self.outputFolder(for: item.url)
+        let dir = folder(for: item.url)
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " clip", in: dir) + ".mp4")
         log?.add("Save clip \(TimeFormat.string(item.start))–\(TimeFormat.string(item.end)) of \(item.name)")
         let range = Self.timeRange(item.start, item.end), source = item.url, turns = item.turns
@@ -285,7 +295,7 @@ final class TrimModel: ObservableObject {
         player.pause()
         let segments = items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns) }
         let first = items[0].url
-        let dir = Self.outputFolder(for: first)
+        let dir = folder(for: first)
         let out = dir.appendingPathComponent(DownloadName.unique(first.deletingPathExtension().lastPathComponent + " combined", in: dir) + ".mp4")
         log?.add("Combine \(segments.count) videos → \(out.lastPathComponent)")
         run(label: "Combining \(segments.count) videos") { [weak self] in
@@ -383,7 +393,7 @@ final class TrimModel: ObservableObject {
         if let p = summary.problem { throw VBError(message: p) }
         let clip = item.length
         let settings = compressSettings(for: item, tier: tier)
-        let dir = Self.outputFolder(for: item.url)
+        let dir = folder(for: item.url)
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " compressed", in: dir) + ".mp4")
         let args = CompressCommand.arguments(input: item.url, output: out, start: item.start, clipSeconds: clip,
                                              maxSide: summary.side, fps: summary.fps,
@@ -452,7 +462,7 @@ final class TrimModel: ObservableObject {
     private func framesJob(_ item: TrimItem) throws -> Job {
         if let p = framesSummary(for: item).problem { throw VBError(message: p) }
         let settings = sampling, format = imageFormat, full = framesFullQuality, source = item.url, start = item.start, end = item.end, turns = item.turns
-        let dir = Self.outputFolder(for: source)
+        let dir = folder(for: source)
         let stem = source.deletingPathExtension().lastPathComponent
         var name = "\(stem) frames \(FrameExport.fpsLabel(settings.fps))fps", n = 2
         while FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
@@ -473,7 +483,7 @@ final class TrimModel: ObservableObject {
         guard !busy, let item = selected, item.duration > 0 else { return }
         player.pause()
         let source = item.url, t = playhead, format = imageFormat, q = sampling.jpegQuality, turns = item.turns
-        let dir = Self.outputFolder(for: source)
+        let dir = folder(for: source)
         log?.add("Save frame at \(TimeFormat.string(t)) of \(item.name) as \(format.rawValue)")
         run(label: "Saving frame") {
             [try await FrameExport.saveFrame(source: source, time: t, format: format, jpegQuality: q, dir: dir, turns: turns)]
@@ -506,7 +516,7 @@ final class TrimModel: ObservableObject {
         let ranges = Combiner.splitRanges(start: item.start, end: item.end, markers: item.markers)
         guard ranges.count >= 2 else { status = "Add a marker inside the trimmed range to split."; return }
         player.pause()
-        let dir = Self.outputFolder(for: item.url)
+        let dir = folder(for: item.url)
         let stem = item.url.deletingPathExtension().lastPathComponent
         var names: [URL] = []
         for i in ranges.indices {

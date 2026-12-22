@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Checks Video Boss's MCP with made-up media and temporary folders. Opens a test copy of the app.
+
+  python3 Scripts/mcp_checks.py "<path>/Video Boss.app" jobs|guards
+
+The suites use separate folders, so they can run at the same time.
+"""
+import functools, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+BUNDLE, SUITE = Path(sys.argv[1]), sys.argv[2]
+APP, HELPER, FFMPEG = (BUNDLE / "Contents" / p for p in ("MacOS/VideoBoss", "Helpers/VideoBossMCP", "Helpers/ffmpeg"))
+ROOT = Path(tempfile.mkdtemp(prefix="videoboss-%s-" % SUITE)).resolve()
+MEDIA, OUT = ROOT / "media", ROOT / "out"; MEDIA.mkdir(); OUT.mkdir()
+ENV = dict(os.environ, VB_MCP_DIR=str(ROOT / "mcp"), VB_OUTPUT_DIR=str(OUT))
+passed, app = 0, None
+
+
+def done(code=0):
+    if app: app.kill(); app.wait()
+    if code == 0: shutil.rmtree(ROOT)
+    sys.exit(code)
+
+
+def check(what, ok, detail=""):
+    global passed
+    if not ok: print("FAIL [%s] %s %s\nfolders kept: %s" % (SUITE, what, detail, ROOT)); done(1)
+    passed += 1
+
+
+def launch(on=True):
+    global app   # the launch argument overrides the saved switch without changing it
+    app = subprocess.Popen([str(APP), "-mcpEnabled", "YES" if on else "NO", "-ApplePersistenceIgnoreState", "YES"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def clip(name, seconds=6, size="320x240", speech=None):
+    out = MEDIA / name
+    audio = ["-f", "lavfi", "-i", "sine=duration=%s" % seconds]
+    if speech:
+        subprocess.run(["say", "-o", str(ROOT / "s.aiff"), speech], check=True); audio = ["-i", str(ROOT / "s.aiff")]
+    subprocess.run([str(FFMPEG), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=%s:rate=30:duration=%s" % (size, seconds)] + audio +
+                   ["-pix_fmt", "yuv420p", "-preset", "ultrafast", str(out)], check=True)
+    return str(out)
+
+
+def probe(path):
+    t = subprocess.run([str(FFMPEG), "-i", str(path)], capture_output=True, text=True).stderr
+    h, m, s = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t).groups()
+    return int(h) * 3600 + int(m) * 60 + float(s), tuple(map(int, re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", t).groups()))
+
+
+class Agent:
+    def __init__(self, name):
+        self.p = subprocess.Popen([str(HELPER)], env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); self.n = 0
+        self.hello = self.ask("initialize", protocolVersion="2025-06-18", clientInfo={"name": name})
+
+    def ask(self, method, **params):
+        self.n += 1
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params}) + "\n"); self.p.stdin.flush()
+        return json.loads(self.p.stdout.readline())["result"]
+
+    def call(self, tool, **a):
+        r = self.ask("tools/call", name=tool, arguments=a); t = r["content"][0]["text"]
+        return (t, True) if r["isError"] else (json.loads(t), False)
+
+    def ok(self, tool, **a): r, bad = self.call(tool, **a); check(tool + " works", not bad, r); return r
+    def refused(self, tool, **a): r, bad = self.call(tool, **a); check("%s refuses %s" % (tool, a), bad, r); return r
+
+    def wait(self, job, state="done", limit=60):
+        end = time.time() + limit
+        while time.time() < end:
+            r = self.ok("job", job_id=job)
+            if r["state"] in ("done", "failed", "canceled"): check("job ends " + state, r["state"] == state, r); return r
+            time.sleep(0.15)
+        check("job finished in time", False, r)
+
+    def ready(self):
+        for _ in range(100):
+            r, bad = self.call("status")
+            if not bad: return r
+            time.sleep(0.2)
+        check("app answers", False, r)
+
+
+def jobs():
+    a = clip("One.mp4", speech="The quick brown fox jumps over the lazy dog."); b = clip("Two.mp4", 4, "640x360"); big = clip("Big.mp4", 90, "1280x720")
+    before = {p: p.read_bytes() for p in MEDIA.iterdir()}
+    launch(); c, d = Agent("claude-code"), Agent("codex-mcp-client"); c.ready()
+    ids = {"export": c.ok("export", segments=[{"path": a, "start": 0, "end": 1}, {"path": b, "start": 1, "end": 2.5}]),
+           "split": d.ok("split", path=a, at=[2, 4]), "frames": c.ok("frames", path=b, per_second=1, format="JPEG"),
+           "compress": d.ok("compress", path=b, target_mb=1), "good": c.ok("compress", path=big, start=0, end=5, quality="Small"),
+           "whole": d.ok("export", segments=[{"path": b, "turns": 1}]), "words": c.ok("transcribe", path=a)}
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_): pass
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(MEDIA))); threading.Thread(target=web.serve_forever, daemon=True).start()
+    ids["download"] = d.ok("download", url="http://127.0.0.1:%d/Two.mp4" % web.server_port, name="Fetched")
+    s = c.ok("status"); check("both agents and their jobs shown", s["connected"] == ["Claude", "Codex"] and len(s["active_jobs"]) >= 4, s)
+    r = {k: c.wait(v["job_id"]) for k, v in ids.items()}
+    check("two ranges joined", abs(probe(r["export"]["outputs"][0])[0] - 2.5) < 0.2)
+    check("split parts", [round(probe(p)[0]) for p in r["split"]["outputs"]] == [2, 2, 2], r["split"])
+    check("frames", len(list(Path(r["frames"]["outputs"][0]).glob("*.jp*g"))) == 4, r["frames"])
+    check("compressed under target", os.path.getsize(r["compress"]["outputs"][0]) <= 1048576)
+    check("quality size", max(probe(r["good"]["outputs"][0])[1]) == 854, probe(r["good"]["outputs"][0]))
+    check("rotation, and end defaults to full length", probe(r["whole"]["outputs"][0])[1] == (360, 640) and abs(probe(r["whole"]["outputs"][0])[0] - 4) < 0.2)
+    check("download", abs(probe(r["download"]["outputs"][0])[0] - 4) < 0.2)
+    check("transcript wording only on request", r["words"]["words"] >= 7 and "fox" not in json.dumps(r["words"]) and "fox" in d.ok("read_transcript", job_id=ids["words"]["job_id"])["srt"])
+    check("each job has its own folder", len({Path(x["outputs"][0]).parent for x in r.values()}) == len(ids))
+    slow = c.ok("compress", path=big, target_mb=8)["job_id"]; queued = d.ok("export", segments=[{"path": b}])["job_id"]
+    c.ok("cancel", job_id=queued); check("waiting job canceled", c.ok("job", job_id=queued)["state"] == "canceled")
+    d.ok("cancel", job_id=slow); r = c.wait(slow, "canceled"); check("canceled job saved nothing", r["outputs"] == [] and not list(OUT.glob("*" + slow)))
+    check("window untouched by jobs", c.ok("status")["clips"] == [])
+    again = c.ok("compress", path=big, target_mb=8)["job_id"]
+    while c.ok("job", job_id=again)["state"] == "queued": time.sleep(0.05)
+    app.kill(); app.wait(); subprocess.run(["pkill", "-f", str(OUT)])
+    check("closed app is reported at once", "isn't open" in c.refused("status"))
+    launch(); c.ready(); check("interrupted job is reported", "closed before" in c.wait(again, "failed")["message"])
+    check("sources unchanged", all(p.read_bytes() == v for p, v in before.items()))
+
+
+def guards():
+    a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
+    names = [t["name"] for t in c.ask("tools/list")["tools"]]
+    check("no tool turns the switch on", len(names) == 16 and not [n for n in names if re.search("enable|switch|setting", n)], names)
+    check("helper version matches the app", c.hello["serverInfo"]["version"] == Path("VERSION").read_text().strip())
+    launch(False); check("off is reported", c.ready()["mcp_switch"] == "off")
+    for n in names:
+        if n != "status": check(n + " says it is off", "switched off" in c.refused(n))
+    app.kill(); app.wait(); launch(); s = c.ready()
+    r = c.ok("set_timeline", segments=[{"path": a, "start": 0, "end": 2}])
+    check("another agent can't replace it unread", "nothing was changed" in d.refused("set_timeline", segments=[{"path": a, "start": 3, "end": 4}]))
+    d.refused("set_timeline", segments=[{"path": a}], queue_revision=s["queue_revision"])
+    check("queue kept", [x["end"] for x in d.ok("status")["clips"]] == [2])
+    r = d.ok("set_timeline", segments=[{"path": a, "start": 3, "end": 4}, {"path": a, "start": 0, "end": 1}], queue_revision=d.ok("status")["queue_revision"])
+    c.refused("set_timeline", segments=[{"path": a, "start": 0, "end": 99}], queue_revision=r["queue_revision"])
+    check("bad range leaves the queue alone", len(c.ok("status")["clips"]) == 2)
+    c.ok("select_clip", index=2); c.ok("seek", seconds=0.5); c.refused("select_clip", index=9)
+    check("window queue exports as a job", abs(probe(c.wait(c.ok("export")["job_id"])["outputs"][0])[0] - 2) < 0.2)
+    c.refused("compress", path="relative.mp4"); c.refused("compress", path=str(MEDIA)); c.refused("export", segments=[{"path": a, "start": 3, "end": 2}])
+    c.refused("download", url="file:///etc/hosts"); c.refused("download", url="--exec=x"); c.refused("transcribe"); c.refused("job", job_id="../x")
+    c.refused("export", segments=[{"path": a}], output_dir="/no/such/folder")
+    c.wait(c.ok("split", path=a, at=[50])["job_id"], "failed")
+    check("failed job leaves no folder", len(list(OUT.iterdir())) == 1, list(OUT.iterdir()))
+    second = subprocess.Popen([str(APP), "-mcpEnabled", "YES", "-ApplePersistenceIgnoreState", "YES"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2); before = len(c.ok("jobs")["jobs"]); c.wait(c.ok("export", segments=[{"path": a}])["job_id"])
+    check("two open copies don't both answer", len(c.ok("jobs")["jobs"]) == before + 1); second.kill(); second.wait()
+    wrap = ROOT / "codex"
+    subprocess.run(["xcrun", "clang", "-x", "c", "-", "-o", str(wrap)], check=True, text=True, input=
+        "#include <unistd.h>\n#include <sys/wait.h>\nint main(int c,char**v){if(!fork()){execv(v[1],v+1);_exit(1);}int s;wait(&s);return 0;}")
+    p = subprocess.Popen([str(wrap), str(HELPER)], env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "mcp"}}}) + "\n"); p.stdin.flush(); p.stdout.readline(); time.sleep(1.6)
+    check("agent named behind a wrapper", c.ok("status")["connected"] == ["Claude", "Codex", "Grok"], c.ok("status")["connected"])
+    p.stdin.close(); p.wait(); time.sleep(1.6); check("a departed agent is dropped", c.ok("status")["connected"] == ["Claude", "Grok"])
+
+
+t = time.time(); {"jobs": jobs, "guards": guards}[SUITE]()
+print("PASS [%s] %d checks in %.0f s" % (SUITE, passed, time.time() - t)); done()

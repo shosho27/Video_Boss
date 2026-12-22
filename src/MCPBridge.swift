@@ -1,32 +1,51 @@
-import Foundation
-import AppKit
 import AVKit
+import AppKit
+import SwiftUI
 
 @MainActor
-final class MCPBridge {
+final class MCPBridge: ObservableObject {
+    let jobs = AgentJobs()
+    @Published private(set) var agents: [String] = []
+    @Published private(set) var recent: (agent: String, text: String, at: Date)?
+    @Published private(set) var listening = false
     private var previewWindow: NSWindow?
     private var previewPlayer: AVPlayer?
+    /// Off until Shane turns it on in the window. Read for every request, so switching off takes effect at once.
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: "mcpEnabled") }
+    private static let actions = ["open_videos": "adding videos to the window", "set_timeline": "arranging the window's clips", "select_clip": "selecting a clip",
+                                  "seek": "moving the player", "preview": "showing a preview", "read_transcript": "reading a transcript's wording"]
 
     func serve(app: AppState, log: SessionLog) async {
-        do { try MCPTransport.prepare() }
-        catch { log.add("MCP unavailable: \(error.localizedDescription)"); return }
-        log.add("MCP enabled (local clients)")
+        do { try MCPTransport.prepare() } catch { log.add("MCP unavailable: \(error.localizedDescription)"); return }
+        var claimed = MCPTransport.claim()
+        if claimed == nil { log.add("MCP: another open Video Boss is answering agents") }
+        while claimed == nil {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if Task.isCancelled { return }
+            claimed = MCPTransport.claim()
+        }
+        guard let lock = claimed else { return }
+        listening = true; jobs.log = log; jobs.load()
+        log.add("MCP is \(Self.enabled ? "on" : "off")")
+        defer { jobs.cancelAll(); MCPTransport.release(lock); listening = false }
+        var tick = 0
         while !Task.isCancelled {
-            let requests = (try? FileManager.default.contentsOfDirectory(at: MCPTransport.directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            for request in requests where request.pathExtension == "request" {
-                guard !Task.isCancelled else { return }
-                let age = (try? request.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Date().timeIntervalSince($0) } ?? 60
+            if tick % 10 == 0 { refreshAgents() }
+            tick += 1
+            let files = (try? FileManager.default.contentsOfDirectory(at: MCPTransport.directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for request in files where ["request", "response"].contains(request.pathExtension) {
+                let age = (try? request.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Date().timeIntervalSince($0) } ?? 0
                 guard age < 30 else { try? FileManager.default.removeItem(at: request); continue }
-                let response = request.deletingPathExtension().appendingPathExtension("response")
+                guard request.pathExtension == "request" else { continue }
                 var reply: [String: Any]
                 do {
                     let input = try MCPTransport.decode(Data(contentsOf: request))
-                    let name = input["name"] as? String ?? ""
-                    if name != "status" && name != "read_transcript" { log.add("MCP: \(name)") }
-                    reply = try await execute(name, input["arguments"] as? [String: Any] ?? [:], app: app)
-                } catch { reply = ["error": error.localizedDescription]; log.add("MCP: \(error.localizedDescription)") }
+                    let name = input["name"] as? String ?? "", agent = input["agent"] as? String ?? "Agent"
+                    do { reply = try await execute(name, input["arguments"] as? [String: Any] ?? [:], agent: agent, app: app, log: log) }
+                    catch { reply = ["error": error.localizedDescription]; log.add("MCP \(agent): \(name) refused: \(error.localizedDescription)") }
+                } catch { reply = ["error": "The request could not be read."] }
                 if FileManager.default.fileExists(atPath: request.path) {
-                    try? MCPTransport.encode(reply).write(to: response, options: .atomic)
+                    try? MCPTransport.encode(reply).write(to: request.deletingPathExtension().appendingPathExtension("response"), options: .atomic)
                     try? FileManager.default.removeItem(at: request)
                 }
             }
@@ -34,39 +53,106 @@ final class MCPBridge {
         }
     }
 
-    private func execute(_ name: String, _ args: [String: Any], app: AppState) async throws -> [String: Any] {
-        let trim = app.trim
-        let transcript = app.transcript
-        func fail(_ message: String) -> VBError { VBError(message: message) }
-        func file(_ path: String) throws -> URL {
-            guard path.hasPrefix("/"), FileManager.default.isReadableFile(atPath: path) else { throw fail("File is not readable: \(path)") }
-            return URL(fileURLWithPath: path).standardizedFileURL
+    private func refreshAgents() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: MCPTransport.clients, includingPropertiesForKeys: nil)) ?? []
+        let names = files.compactMap { file -> String? in
+            guard let data = try? Data(contentsOf: file), let client = try? MCPTransport.decode(data), let pid = client["pid"] as? Int else { return nil }
+            if kill(pid_t(pid), 0) == 0 || errno == EPERM { return client["name"] as? String }
+            try? FileManager.default.removeItem(at: file); return nil
         }
-        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "export"].contains(name) {
-            guard !trim.busy else { throw fail("An export is running.") }
+        let now = Array(Set(names)).sorted()
+        if now != agents { agents = now }
+        if let recent, Date().timeIntervalSince(recent.at) > 6 { self.recent = nil }
+    }
+    var tasks: [String] { jobs.active.reversed().map(\.doing) + (recent.map { ["\($0.agent) is \($0.text)"] } ?? []) }
+
+    /// Changes whenever the window's clips, order, ranges or rotation change, whoever changed them.
+    private func revision(_ trim: TrimModel) -> String {
+        let text = trim.items.map { "\($0.id)|\($0.start)|\($0.end)|\($0.turns)|\($0.markers)" }.joined(separator: "\n")
+        return String(text.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 16)
+    }
+    private func describe(_ job: AgentJob) -> [String: Any] {
+        var out: [String: Any] = ["job_id": job.id, "kind": job.kind, "agent": job.agent, "subject": job.subject, "state": job.state, "message": job.message,
+                                  "progress": (job.progress * 100).rounded() / 100, "outputs": job.outputs, "created": ISO8601DateFormatter().string(from: job.created)]
+        if let words = job.words { out["words"] = words }
+        return out
+    }
+
+    private func execute(_ name: String, _ args: [String: Any], agent: String, app: AppState, log: SessionLog) async throws -> [String: Any] {
+        let trim = app.trim, transcript = app.transcript
+        func fail(_ message: String) -> VBError { VBError(message: message) }
+        guard Self.enabled else {
+            if name == "status" { return ["version": AppInfo.version, "mcp_switch": "off", "message": "Shane can turn on MCP at the top of the Video Boss window."] }
+            throw fail("MCP is switched off in Video Boss. Ask Shane to turn it on at the top of the window.")
+        }
+        if let text = Self.actions[name] { recent = (agent, text, Date()); log.add("MCP \(agent): \(name)") }
+        func start(_ request: [String: Any], _ subject: String) throws -> [String: Any] {
+            if let folder = request["output_dir"] as? String {
+                var isFolder: ObjCBool = false
+                guard folder.hasPrefix("/"), FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else { throw fail("output_dir must be an existing folder's absolute path.") }
+            }
+            return ["job_id": try jobs.add(name, request, agent: agent, subject: subject).id, "state": "queued", "next": "Poll job with this job_id."]
+        }
+        func link() throws -> String {
+            guard let url = (args["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), let parts = URL(string: url),
+                  ["http", "https"].contains(parts.scheme?.lowercased() ?? ""), parts.host != nil else { throw fail("url must start with http:// or https://.") }
+            return url
+        }
+        if ["open_videos", "set_timeline", "select_clip", "seek", "preview"].contains(name) {
+            guard !trim.busy else { throw fail("The window is busy exporting. Use export, which runs separately.") }
             app.tab = 2
         }
         switch name {
         case "status":
-            return ["version": AppInfo.version, "busy": trim.busy, "progress": trim.progress,
-                    "status": trim.status, "outputs": trim.lastOutputs.map(\.path),
+            return ["version": AppInfo.version, "mcp_switch": "on", "connected": agents, "active_jobs": jobs.active.map(describe),
+                    "queue_revision": revision(trim), "window_busy": trim.busy, "window_status": trim.status,
                     "selected": trim.items.firstIndex { $0.id == trim.selectedID }.map { $0 + 1 } as Any? ?? NSNull(),
                     "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "error": $0.loadError as Any? ?? NSNull()] },
-                    "transcriptBusy": transcript.busy, "transcriptStatus": transcript.status]
+                    "window_transcript_busy": transcript.busy]
+        case "export":
+            var request = args
+            if args["segments"] == nil {
+                request["segments"] = try timeline(trim).map { ["path": $0.url.path, "start": $0.start, "end": $0.end, "turns": $0.turns] as [String: Any] }
+            }
+            let pieces = request["segments"] as? [[String: Any]] ?? []
+            let checked = try await AgentJobs.segments(pieces)
+            return try start(request, checked.count == 1 ? checked[0].url.lastPathComponent : "\(checked.count) clips")
+        case "compress", "split", "frames":
+            return try start(args, try await AgentJobs.segments([args])[0].url.lastPathComponent)
+        case "download": return try start(args, URL(string: try link())?.host ?? "a link")
+        case "transcribe":
+            guard (args["path"] == nil) != (args["url"] == nil) else { throw fail("Give either path or url.") }
+            return try start(args, args["path"] != nil ? try AgentJobs.file(args["path"]).lastPathComponent : URL(string: try link())?.host ?? "a link")
+        case "job": return describe(try jobs.job(args["job_id"]))
+        case "jobs": return ["jobs": jobs.list.prefix(min(100, max(1, args["limit"] as? Int ?? 20))).map(describe)]
+        case "cancel":
+            let job = try jobs.job(args["job_id"])
+            guard job.active else { return ["job_id": job.id, "state": job.state, "message": "Already finished."] }
+            jobs.cancel(job.id)
+            return ["job_id": job.id, "message": "Cancel requested. Poll job to see it stop."]
+        case "read_transcript":
+            if args["job_id"] != nil {
+                let job = try jobs.job(args["job_id"])
+                guard job.kind == "transcribe", job.state == "done", let file = job.outputs.first(where: { $0.hasSuffix(".srt") }) else { throw fail("That job has no finished transcript.") }
+                return ["job_id": job.id, "srt": try String(contentsOfFile: file, encoding: .utf8)]
+            }
+            guard !transcript.busy else { throw fail("The window is still transcribing.") }
+            guard transcript.hasResult else { throw fail("There is no transcript in the window. Give a job_id.") }
+            return ["title": transcript.resultTitle, "srt": transcript.captions.isEmpty ? transcript.srt : Captions.srt(transcript.captions)]
         case "open_videos":
             guard let paths = args["paths"] as? [String], !paths.isEmpty else { throw fail("Provide paths.") }
-            trim.add(try paths.map(file))
+            trim.add(try paths.map { try AgentJobs.file($0) })
         case "set_timeline":
-            guard let pieces = args["segments"] as? [[String: Any]], !pieces.isEmpty else { throw fail("Provide at least one segment.") }
-            var segments: [Segment] = []
-            for piece in pieces {
-                guard let path = piece["path"] as? String, let start = piece["start"] as? Double, let end = piece["end"] as? Double,
-                      start.isFinite, end.isFinite, start >= 0, end - start >= TrimModel.minLength else { throw fail("Invalid segment range.") }
-                let turns = piece["turns"] as? Int ?? 0
-                guard (0...3).contains(turns) else { throw fail("Turns must be between 0 and 3.") }
-                segments.append(Segment(url: try file(path), start: start, end: end, turns: turns))
+            let seen = revision(trim)
+            func unchanged() throws {
+                guard trim.items.isEmpty || args["queue_revision"] as? String == revision(trim) else {
+                    throw fail("The window's queue has clips you haven't just read, so nothing was changed. Read status, check it is all right to replace them, and pass its queue_revision.")
+                }
             }
-            try await trim.replaceTimeline(segments)
+            try unchanged()
+            let segments = try await AgentJobs.segments(args["segments"] as? [[String: Any]] ?? [])
+            try await trim.replaceTimeline(segments) { self.revision(trim) == seen }
+            return ["ok": true, "queue_revision": revision(trim)]
         case "select_clip":
             guard let i = args["index"] as? Int, i > 0, i <= trim.items.count else { throw fail("Invalid index.") }
             trim.select(trim.items[i - 1].id)
@@ -74,8 +160,7 @@ final class MCPBridge {
             guard let t = args["seconds"] as? Double, t.isFinite, let item = trim.selected, t >= 0, t <= item.duration else { throw fail("Invalid seek time.") }
             trim.seek(t)
         case "preview":
-            let segments = try timeline(trim)
-            let (composition, videoComposition) = try await Combiner.build(segments)
+            let (composition, videoComposition) = try await Combiner.build(try timeline(trim))
             let item = AVPlayerItem(asset: composition); item.videoComposition = videoComposition
             previewPlayer?.pause()
             let player = AVPlayer(playerItem: item)
@@ -84,20 +169,6 @@ final class MCPBridge {
             window.isReleasedWhenClosed = false; window.title = "Video Boss — Timeline preview"; window.contentView = view
             previewWindow = window; previewPlayer = player; window.center(); window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true); player.play()
-        case "export":
-            _ = try timeline(trim)
-            trim.lastOutput = nil; trim.lastOutputs = []
-            trim.batchMode = false
-            if trim.items.count == 1 { trim.select(trim.items[0].id); trim.saveClip() } else { trim.combine() }
-        case "transcribe":
-            guard !transcript.busy, let path = args["path"] as? String else { throw fail("Transcript busy or missing path.") }
-            transcript.source = try file(path); app.tab = 1; transcript.timestamps = true; transcript.start()
-        case "read_transcript":
-            guard !transcript.busy else { throw fail("Transcription in progress.") }
-            return ["source": transcript.source?.path as Any? ?? NSNull(), "srt": transcript.srt, "status": transcript.status]
-        case "cancel":
-            if trim.busy { trim.cancel() }
-            if transcript.busy { transcript.cancel() }
         default: throw fail("Unknown tool.")
         }
         return ["ok": true]
@@ -105,8 +176,42 @@ final class MCPBridge {
 
     private func timeline(_ trim: TrimModel) throws -> [Segment] {
         guard !trim.items.isEmpty, trim.items.allSatisfy({ $0.duration > 0 && $0.loadError == nil && $0.length >= TrimModel.minLength }) else {
-            throw VBError(message: "Wait for videos to load or provide valid segments.")
+            throw VBError(message: "The window's queue is empty or still loading. Give segments instead.")
         }
         return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns) }
+    }
+}
+
+/// Header row: the MCP switch, which agents are connected and what they are doing.
+struct AgentBar: View {
+    @ObservedObject var bridge: MCPBridge
+    @ObservedObject var jobs: AgentJobs
+    @Binding var enabled: Bool
+    private var active: Bool { enabled && (!bridge.agents.isEmpty || !jobs.active.isEmpty) }
+    private var badge: String {
+        guard enabled else { return "MCP off" }
+        guard bridge.listening else { return "MCP waiting · another Video Boss is open" }
+        guard active else { return "MCP on · no agent connected" }
+        let count = jobs.active.count
+        return (["MCP active"] + (bridge.agents.isEmpty ? [] : [bridge.agents.joined(separator: ", ")]) + (count > 0 ? ["\(count) job\(count == 1 ? "" : "s")"] : [])).joined(separator: " · ")
+    }
+    var body: some View {
+        HStack(spacing: 10) {
+            Toggle("MCP", isOn: $enabled).toggleStyle(.switch)
+                .help("Lets Claude, Codex and Grok use Video Boss. If you ask one to read a transcript, its wording goes to that AI service. Turning this off stops agents' jobs.")
+            Text(badge).font(.system(size: 12, weight: .semibold)).foregroundStyle(enabled ? .white : .primary).lineLimit(1)
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .background(active ? Color(red: 0.22, green: 0.48, blue: 0.25) : enabled ? Color(red: 0.25, green: 0.33, blue: 0.50) : Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
+                .fixedSize()
+            if enabled {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(bridge.tasks.prefix(2).enumerated()), id: \.offset) { _, task in
+                        Text(task).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    if bridge.tasks.count > 2 { Text("and \(bridge.tasks.count - 2) more").font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 }

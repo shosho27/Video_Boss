@@ -1,7 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-APP="dist/Video Boss.app"
+# VB_OUTPUT builds a test copy elsewhere and leaves the app in dist alone.
+OUT="${VB_OUTPUT:-dist}"
+APP="$OUT/Video Boss.app"
+# SwiftUI's @State needs a compiler plugin that Command Line Tools do not include.
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 # Speech engine: whisper.cpp's whisper-cli, built from pinned official source (override with WHISPER_CLI=).
 WHISPER_CLI="${WHISPER_CLI:-$(Scripts/build_whisper.sh)}"
@@ -19,7 +25,7 @@ xcrun swiftc -swift-version 5 -O -parse-as-library -target "$(uname -m)-apple-ma
 xcrun swiftc -O MCP/Transport.swift MCP/main.swift -o "$APP/Contents/Helpers/VideoBossMCP"
 codesign --force --sign - "$APP/Contents/Helpers/VideoBossMCP"
 cp Info.plist "$APP/Contents/Info.plist"
-ICONSET="dist/VideoBoss.iconset"
+ICONSET="$OUT/VideoBoss.iconset"
 rm -rf "$ICONSET"; mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" VideoBoss.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null

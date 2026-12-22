@@ -81,14 +81,13 @@ struct ContentView: View {
     @EnvironmentObject var log: SessionLog
     @EnvironmentObject var app: AppState
     @State private var showLog = false
-    @AppStorage("mcpEnabled") private var mcpEnabled = true
+    @AppStorage("mcpEnabled") private var mcpEnabled = false
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Video Boss").font(.title2.bold())
                 Text("v\(AppInfo.version)").foregroundStyle(.secondary)
-                Toggle("MCP", isOn: $mcpEnabled).toggleStyle(.switch).help("Allow local AI clients to control Video Boss")
                 Spacer()
                 if !app.updateStatus.isEmpty {
                     Text(app.updateStatus).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -100,7 +99,8 @@ struct ContentView: View {
                 Button(app.checking ? "Checking…" : "Check for Updates") { app.checkAll(log: log) }
                     .disabled(app.checking || app.updating)
                     .help("Updates the yt-dlp downloader and checks GitHub for a newer Video Boss")
-            }.padding()
+            }.padding([.horizontal, .top]).padding(.bottom, 8)
+            AgentBar(bridge: app.mcp, jobs: app.mcp.jobs, enabled: $mcpEnabled).padding(.horizontal).padding(.bottom, 8)
             TabView(selection: $app.tab) {
                 DownloadView()
                     .tabItem { Text("Download") }.tag(0)
@@ -122,9 +122,13 @@ struct ContentView: View {
         }
         .onAppear { log.add("Video Boss \(AppInfo.version) started") }
         .task { await app.checkForUpdate(log: log) }
-        .task(id: mcpEnabled) {
+        .task {
             app.trim.log = log; app.transcript.log = log
-            if mcpEnabled { await app.mcp.serve(app: app, log: log) }
+            await app.mcp.serve(app: app, log: log)
+        }
+        .onChange(of: mcpEnabled) { _, on in
+            log.add("MCP switched \(on ? "on" : "off")")
+            if !on { app.mcp.jobs.cancelAll() }
         }
     }
 

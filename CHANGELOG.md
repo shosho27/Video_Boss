@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0 - 2026-12-22
+- MCP work now runs as jobs with IDs, kept on disk: export, compress, split, frames, download and transcribe. Each job has its own workspace and new folder, so agents no longer share the window's queue or overwrite each other.
+- An agent can't replace the window's queue if it changed since the agent read it.
+- The MCP switch is off by default. Turning it off stops agents' jobs.
+- New badge: connected agents (named even behind a security wrapper), job count and what each is doing.
+- Agents are told at once when Video Boss is closed. With two copies open, only one answers.
+- `build_app.sh` selects full Xcode by itself; `VB_OUTPUT` builds a copy elsewhere.
+- Tested with `Scripts/mcp_checks.py` (jobs and guards suites) on made-up media. Awaiting Shane's check; not tried from live agent sessions or with real download sites.
+
 ## 0.16.0 - 2026-12-21
 - Added a bundled standard MCP stdio server and a local MCP toggle for AI clients. Tools inspect the live queue, add files, arrange repeated or reordered source ranges, seek, preview the assembled edit, export, transcribe and read timed subtitles.
 - Tested locally: signed build, MCP handshake and tool discovery, two noncontiguous clips from one source, rejection of an out-of-range edit while preserving the queue, MP4 export, timeline preview command, transcription and SRT retrieval for a tone-only clip and a synthetic spoken sentence. The merged 0.16.0 build exported a rotated 2.5-second, 240 × 320 MP4 with audio from two noncontiguous source ranges. The test preview is open for Shane. Other AI client integrations still need review.
