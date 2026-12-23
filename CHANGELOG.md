@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0 - 2026-12-23
+- GameChanger (web.gc.com) game videos. yt-dlp has no GameChanger support and the videos need a signed-in account, so a Download link on gc.com opens a GameChanger window in Video Boss. You sign in there once; the window watches the video data the page loads (each video's HLS stream link and its CloudFront access cookies) and lists the game's videos with checkboxes. Download selected hands them to yt-dlp with those cookies, one after another, named after the team and date. GameChanger Sign-in… in the Download tab opens the window; Sign out clears the stored sign-in. The cookies are blanked out of the session log.
+- The Download tab now runs a queue, so several videos can be downloaded in a row; clicking Download selected again for a video already downloading or waiting is skipped.
+- Confirmed by Shane: a real game's Videos tab downloaded through Video Boss as a 51-minute, 1080p H.264/AAC MP4 (1.16 GB) in ~/Movies/Video Boss.
+- Not yet seen by Shane: the progress row in the GameChanger window and the duplicate-click skip (added after his test; the build compiles). Not tested: several videos in one pick, a clip-only game, an expired sign-in.
+
 ## 0.17.0 - 2026-12-22
 - MCP work now runs as jobs with IDs, kept on disk: export, compress, split, frames, download and transcribe. Each job has its own workspace and new folder, so agents no longer share the window's queue or overwrite each other.
 - An agent can't replace the window's queue if it changed since the agent read it.

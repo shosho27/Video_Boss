@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.17.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.18.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -11,6 +11,12 @@ cloud service, nothing to install besides the app.
 - Paste a video link (YouTube and the 1,000+ sites [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports) and save it
   as an MP4. Choose quality (best, up to 1080p, up to 720p), a file name and the folder. H.264 + AAC is preferred, so
   files play in QuickTime and edit anywhere.
+- **GameChanger (web.gc.com) game videos:** paste a game's Videos link. Video Boss opens the page in its own
+  GameChanger window, where you sign in once (**GameChanger Sign-in…** reopens it; **Sign out** clears it). The
+  game's videos are listed longest first with their length and date; tick the ones you want and **Download
+  selected**. Progress shows in that window and they download one after another. Your account must be able to
+  watch the video on web.gc.com. The sign-in stays in Video Boss's own web storage, and the temporary access cookies
+  are blanked out of the session log.
 
 **Transcript**
 - **From a video link:** uses the video's own captions, so it's quick. A video with no captions has its audio downloaded
