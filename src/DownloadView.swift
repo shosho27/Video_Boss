@@ -29,6 +29,8 @@ struct DownloadView: View {
             HStack {
                 Text("yt-dlp \(app.ytdlpVersion ?? (app.ytdlpChecked ? "not found" : "checking…"))").font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Button("GameChanger Sign-in…") { model.openGameChanger(GameChanger.home) }.controlSize(.small)
+                    .help("Sign in to GameChanger inside Video Boss so web.gc.com game videos can be downloaded")
                 Button(app.checking ? "Updating…" : "Update Downloader") { app.checkAll(log: log) }
                     .disabled(app.checking || model.isRunning).controlSize(.small)
                     .help("Installs the latest checksum-verified yt-dlp from GitHub for this app, and checks for a newer Video Boss")
