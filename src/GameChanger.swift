@@ -54,6 +54,7 @@ final class GameChanger: NSObject, ObservableObject, WKScriptMessageHandler, WKN
     @Published var lastMessage = ""
 
     var log: SessionLog?
+    weak var downloader: DownloadModel?
     var onDownload: (([GCVideo], String) -> Void)?
 
     private var info: [String: [String: Any]] = [:]
@@ -94,12 +95,15 @@ final class GameChanger: NSObject, ObservableObject, WKScriptMessageHandler, WKN
     func goToTarget() { if let t = targetURL { reset(); webView.load(URLRequest(url: t)) } }
 
     private func showWindow() {
-        if window == nil {
+        if let w = window, let dl = downloader {
+            w.contentView = NSHostingView(rootView: GCWindowView(gc: self, dl: dl))
+        }
+        if window == nil, let dl = downloader {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 860),
                              styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "Video Boss — GameChanger"
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: GCWindowView(gc: self))
+            w.contentView = NSHostingView(rootView: GCWindowView(gc: self, dl: dl))
             w.center()
             window = w
         }
@@ -277,6 +281,7 @@ private struct WebViewHost: NSViewRepresentable {
 
 struct GCWindowView: View {
     @ObservedObject var gc: GameChanger
+    @ObservedObject var dl: DownloadModel
 
     private var selectedCount: Int { gc.videos.filter(\.selected).count }
 
@@ -320,6 +325,15 @@ struct GCWindowView: View {
                     Spacer()
                     Button("Download selected (\(selectedCount))") { gc.downloadSelected() }
                         .buttonStyle(.borderedProminent).disabled(selectedCount == 0)
+                }
+                if dl.isRunning || dl.progress > 0 {
+                    HStack {
+                        ProgressView(value: dl.progress).frame(maxWidth: 260)
+                        Text(dl.status).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                        Spacer()
+                        Button("Cancel") { dl.cancel() }.disabled(!dl.isRunning)
+                        Button("Show in Finder") { dl.reveal() }.disabled(dl.savedFile == nil)
+                    }
                 }
                 HStack {
                     Text("Video Boss v\(AppInfo.version)").foregroundStyle(.secondary)

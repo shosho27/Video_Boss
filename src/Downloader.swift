@@ -70,6 +70,7 @@ final class DownloadModel: ObservableObject {
     struct Job { let link: String; let extra: [String]; let name: String?; let label: String }
     private var jobs: [Job] = []
     private var total = 0
+    private var currentLink: String?
 
     func start() {
         let link = url.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -86,11 +87,17 @@ final class DownloadModel: ObservableObject {
     func openGameChanger(_ u: URL) {
         let gc = GameChanger.shared
         gc.onDownload = { [weak self] videos, base in self?.enqueueGameChanger(videos, base: base) }
+        gc.downloader = self
         gc.open(u, log: log)
         status = "GameChanger opened in its own window. Pick the videos there."
     }
 
-    private func enqueueGameChanger(_ videos: [GCVideo], base: String) {
+    private func enqueueGameChanger(_ all: [GCVideo], base: String) {
+        // Skip videos already downloading or waiting, so a second click doesn't make a copy.
+        let busy = Set(jobs.map(\.link) + [currentLink].compactMap { $0 })
+        let videos = all.filter { !busy.contains($0.url) }
+        if videos.count < all.count { log?.add("GameChanger: \(all.count - videos.count) video(s) already downloading or queued, skipped") }
+        guard !videos.isEmpty else { return }
         let custom = DownloadName.sanitize(customName)
         let root = custom.isEmpty ? DownloadName.sanitize(base) : custom
         let jobs = videos.enumerated().map { i, v -> Job in
@@ -119,6 +126,7 @@ final class DownloadModel: ObservableObject {
     }
 
     private func run(_ job: Job) {
+        currentLink = job.link
         guard let ytdlp = Tools.find("yt-dlp") else {
             status = "yt-dlp is missing from Video Boss. Reinstall the app."; log?.add(status); return
         }
@@ -187,7 +195,7 @@ final class DownloadModel: ObservableObject {
     }
 
     private func finish(code: Int32, stderr: String) {
-        isRunning = false; process = nil
+        isRunning = false; process = nil; currentLink = nil
         if cancelled {
             status = "Cancelled."; log?.add(status)
         } else if code == 0, let f = savedFile {
