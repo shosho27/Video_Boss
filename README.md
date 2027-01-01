@@ -52,9 +52,10 @@ click **AI assistant…** at the top of the window. Claude, ChatGPT (Codex), Gem
 
 - **a switch.** Every app starts **off** and no MCP tool can turn one on. Switching one off takes effect at its next
   request and stops its jobs; the others carry on. The **MCP** switch in the main window stops every app at once.
-- **a command or settings to copy**, with setup steps. Turn the switch on, paste the command into Terminal, and reopen
-  the AI app.
-- **a status line:** switched off, waiting for its first connection, connected, and when it last used Video Boss.
+- **an Add button** that starts the setup. **Add to Claude** opens the Claude app with Video Boss filled in, and you
+  click Install there. The other buttons (and **Add to Claude Code**) add Video Boss with that app's own `mcp add`
+  command; then reopen the app. "Other apps" has settings to copy instead. **Steps** shows what to do and the command.
+- **a status line:** switched off, not added yet, added, connected, and when it last used Video Boss.
 
 The switches keep apps apart for you; they aren't passwords. Apps are told apart by the `app=` part of the command, or by
 name if you connected one before 0.19.0. Phones and websites can't connect, because the server runs only on your Mac.
@@ -66,7 +67,7 @@ that changed since they read it. Turning MCP off, or closing Video Boss, stops t
 
 Transcript wording is returned only when an agent calls `read_transcript`; it then goes to that AI service.
 
-For Claude, the copied command looks like this:
+To add it to Claude Code yourself:
 
 ```sh
 claude mcp add --scope user videoboss -- '/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP' app=claude
