@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0 - 2027-01-01 (not released)
+- Timeline zoom: the − and + keys, [ and ], or the buttons under the timeline, each step half or twice as close, from the whole video down to about two seconds. It zooms around the frame on screen, loads new small pictures for the part in view, follows along while playing and goes along when you jump to a marker. A bar beside the buttons shows where you are and can be dragged. No pinch zoom, as Shane asked.
+- Trim handles, markers, drawings, freezes and voiceovers stay at the right time at every zoom. Zooming changes no edits and isn't saved in projects.
+- Tested with `Scripts/ui_checks.sh zoom` (real clicks, drags and key presses on a made-up 40-minute video) and every other suite. Not tested: scrolling sideways on a real trackpad, and real game footage. Not yet seen by Shane.
+
 ## 0.23.0 - 2027-01-01 (not released)
 - Chapter list in the left column, under the videos: every marker with its color, time and full note, filling in as markers are dropped and notes typed. The chapter on screen is highlighted; click one to jump to it. Markers outside the trim are dimmed, because saved videos won't have them.
 - ↑ and ↓ go to the previous and next marker, and the video keeps playing if it was. With no markers, they move through the video list as before.

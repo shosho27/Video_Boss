@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.23.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.24.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -36,6 +36,8 @@ cloud service, nothing to install besides the app.
 - **Editing keys:** J plays backward, K pauses, L plays forward (press J or L again for 2×, 4×, 8×). I sets the start and
   O the end at the frame on screen. ← and → move one frame, or ten with Shift. Space plays the range and M adds a marker.
   ↑ and ↓ go to the previous and next marker.
+- **Zoom the timeline** with the **−** and **+** keys, **[** and **]**, or the buttons under it. It zooms in on the frame on screen, down to about two seconds, and
+  follows along while playing. Drag the bar beside the buttons, or scroll sideways, to look at another part.
 - **Markers** can have a color and a note. **Find scenes** adds one at every cut; its arrow offers fewer or more.
 - **Chapter list:** the left column shows your markers as chapters with their notes while you work, and highlights the one you're in.
   Click one to jump to it.

@@ -11,6 +11,8 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var start: Double = 0
     @Published var end: Double = 0
     @Published var thumbnails: [NSImage] = []
+    @Published var zoom = 1.0            // the part of the video the timeline shows
+    @Published var viewStart = 0.0
     @Published var markers: [Double] = []
     @Published var markerInfo: [Double: MarkerInfo] = [:]   // color and note, for markers that have either
     @Published var drawings: [Drawing] = []

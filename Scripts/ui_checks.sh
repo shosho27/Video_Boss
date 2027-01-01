@@ -7,7 +7,8 @@
 # chapter = markers as chapters in every kind of saved video.
 # drawing = arrows, circles, boxes and text: drawing them, and every kind of saved file showing them.
 # extras = freezes, voiceovers, captions, GIF, MP3 and contact sheets. It never uses the microphone.
-# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras ["dist/Video Boss.app"]
+# zoom = the timeline's − and + buttons, and editing while zoomed in.
+# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras|zoom ["dist/Video Boss.app"]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SUITE="$1"; APP="${2:-dist/Video Boss.app}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -16,5 +17,6 @@ mkdir -p "$T/Checks.app/Contents/MacOS"; ln -s "$(cd "$APP" && pwd)/Contents/Hel
 cp src/*.swift MCP/Transport.swift "$T/"; cp "Scripts/${SUITE}_checks.swift" "$T/main.swift"
 sed -i '' 's/^@main$//' "$T/VideoBoss.swift"
 "$APP/Contents/Helpers/ffmpeg" -y -v error -f lavfi -i testsrc=size=640x360:rate=30000/1001:duration=12 -f lavfi -i sine=duration=12 -pix_fmt yuv420p "$T/t.mp4"
-xcrun swiftc -swift-version 5 -Onone -target "$(uname -m)-apple-macos14.2" "$T"/*.swift -o "$T/Checks.app/Contents/MacOS/Checks"
-VB_MCP_DIR="$T/mcp" perl -e 'alarm 60; exec @ARGV' "$T/Checks.app/Contents/MacOS/Checks" "$T/t.mp4" "${PICTURE:-$T/window.png}"
+# The program's name decides where its settings are kept, so suites that run side by side don't change each other's.
+xcrun swiftc -module-name Checks -swift-version 5 -Onone -target "$(uname -m)-apple-macos14.2" "$T"/*.swift -o "$T/Checks.app/Contents/MacOS/Checks-$SUITE"
+VB_MCP_DIR="$T/mcp" perl -e 'alarm 60; exec @ARGV' "$T/Checks.app/Contents/MacOS/Checks-$SUITE" "$T/t.mp4" "${PICTURE:-$T/window.png}"

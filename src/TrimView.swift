@@ -161,6 +161,8 @@ private struct ItemEditor: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
             TrimStrip(item: item, model: model).frame(height: 64)
+                .onChange(of: model.playhead) { old, new in item.follow(from: old, to: new, playing: model.isPlaying) }
+            TimelineZoomBar(item: item, model: model)
             HStack(spacing: 14) {
                 Button(model.isPlaying || model.frozen != nil ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
                 Text(TimeFormat.string(model.playhead)).monospacedDigit().foregroundStyle(.secondary)
@@ -179,7 +181,7 @@ private struct ItemEditor: View {
             HStack(alignment: .top, spacing: 24) {
                 TimeEditor(label: "Start", value: item.start, set: model.setStart)
                 TimeEditor(label: "End", value: item.end, set: model.setEnd)
-                Text("J back · K pause · L play\nJ or L again: faster, up to 8×\nI start · O end · M marker\n↑ ↓ previous or next marker\n← → 1 frame · with Shift, 10 frames")
+                Text("J back · K pause · L play\nJ or L again: faster, up to 8×\nI start · O end · M marker\n↑ ↓ previous or next marker\n← → 1 frame · with Shift, 10 frames\n− + or [ ] zoom the timeline")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
@@ -249,45 +251,39 @@ private struct TrimStrip: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            let d = max(item.duration, 0.001)
-            let x = { (t: Double) -> CGFloat in CGFloat(t / d) * w }
-            let t = { (px: CGFloat) -> Double in Double(min(max(0, px), w) / w) * d }
+            let d = max(item.duration, 0.001), from = item.viewStart, to = item.viewEnd
+            let x = { (t: Double) -> CGFloat in CGFloat((min(max(from, t), to) - from) / item.viewSpan) * w }   // things past the edges stop there
+            let t = { (px: CGFloat) -> Double in min(d, from + Double(min(max(0, px), w) / w) * item.viewSpan) }
             ZStack(alignment: .topLeading) {
-                HStack(spacing: 0) {
-                    ForEach(Array(item.thumbnails.enumerated()), id: \.offset) { _, img in
-                        Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-                            .frame(width: w / CGFloat(max(1, item.thumbnails.count)), height: h).clipped()
-                    }
-                }
-                .frame(width: w, height: h).background(Color.gray.opacity(0.3))
+                TimelinePictures(item: item).frame(width: w, height: h).background(SidewaysScroll(item: item))
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { g in model.seek(t(g.location.x)) })
                 // dim outside the range
                 Rectangle().fill(.black.opacity(0.55)).frame(width: x(item.start), height: h)
                 Rectangle().fill(.black.opacity(0.55)).frame(width: max(0, w - x(item.end)), height: h).offset(x: x(item.end))
                 // selected range outline
-                Rectangle().stroke(Color.yellow, lineWidth: 3)
-                    .frame(width: max(0, x(item.end) - x(item.start)), height: h).offset(x: x(item.start))
-                    .allowsHitTesting(false)
+                ForEach([-1.5, h - 1.5], id: \.self) { y in
+                    Rectangle().fill(Color.yellow).frame(width: max(0, x(item.end) - x(item.start)), height: 3).offset(x: x(item.start), y: y).allowsHitTesting(false)
+                }
                 // when each drawing shows
-                ForEach(Array(item.drawings.enumerated()), id: \.element.id) { n, d in
+                ForEach(Array(item.drawings.enumerated()).filter { $0.element.end > from && $0.element.start < to }, id: \.element.id) { n, d in
                     Capsule().fill(Color(nsColor: d.color.color)).overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 1))
                         .frame(width: max(6, x(d.end) - x(d.start)), height: 7).offset(x: x(d.start), y: h - 11 - Double(n % 4) * 9)
                         .help("\(d.kind == .text ? d.text : d.kind.rawValue), \(TimeFormat.string(d.start))–\(TimeFormat.string(d.end)) — click to select")
                         .onTapGesture { model.selectedDrawing = d.id; model.seek(d.start) }
                 }
-                ForEach(item.extras.voices) { v in
+                ForEach(item.extras.voices.filter { $0.start + $0.length > from && $0.start < to }) { v in
                     Capsule().fill(.purple).overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1)).frame(width: max(6, x(min(d, v.start + v.length)) - x(v.start)), height: 7).offset(x: x(v.start), y: 5)
                         .help("Voiceover at \(TimeFormat.string(v.start)) — click to jump").onTapGesture { model.seek(v.start) }
                 }
-                ForEach(item.extras.freezes) { f in
+                ForEach(item.extras.freezes.filter { item.inView($0.at) }) { f in
                     Image(systemName: "snowflake").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).padding(2).background(.cyan, in: Circle()).offset(x: x(f.at) - 8, y: 14)
                         .help("Freezes for \(TimeFormat.string(f.seconds)) at \(TimeFormat.string(f.at)) — click to jump").onTapGesture { model.seek(f.at) }
                 }
                 // playhead
-                Rectangle().fill(.white).frame(width: 2, height: h + 6).offset(x: x(model.playhead) - 1, y: -3)
+                Rectangle().fill(.white).frame(width: 2, height: h + 6).offset(x: x(model.playhead) - 1, y: -3).opacity(item.inView(model.playhead) ? 1 : 0)
                     .allowsHitTesting(false)
-                ForEach(item.markers, id: \.self) { m in
+                ForEach(item.markers.filter(item.inView), id: \.self) { m in
                     Rectangle().fill(item.info(m).color.color).frame(width: 3, height: h + 10).offset(x: x(m) - 1.5, y: -5)
                         .help("\(item.info(m).note.isEmpty ? "Marker" : item.info(m).note) at \(TimeFormat.string(m)) — click to jump, right-click to remove")
                         .onTapGesture { model.seek(m) }
@@ -297,9 +293,9 @@ private struct TrimStrip: View {
                             Button("Remove marker") { model.removeMarker(m) }
                         }
                 }
-                handleView.offset(x: x(item.start) - handle, y: 0)
+                handleView.offset(x: x(item.start) - handle, y: 0).opacity(item.inView(item.start) ? 1 : 0).allowsHitTesting(item.inView(item.start))
                     .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setStart(t(g.location.x)) })
-                handleView.offset(x: x(item.end), y: 0)
+                handleView.offset(x: x(item.end), y: 0).opacity(item.inView(item.end) ? 1 : 0).allowsHitTesting(item.inView(item.end))
                     .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setEnd(t(g.location.x)) })
             }
             .coordinateSpace(name: "strip")

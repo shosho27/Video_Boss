@@ -2,7 +2,7 @@ import AVFoundation
 import AppKit
 import SwiftUI
 
-/// Editing keys for Trim & Prepare: J/K/L, I/O, M and the arrows. Typing in a text field is left alone.
+/// Editing keys for Trim & Prepare: J/K/L, I/O, M, + and − or the brackets, and the arrows. Typing in a text field is left alone.
 struct EditKeys: NSViewRepresentable {
     let model: TrimModel
     let active: Bool
@@ -50,6 +50,10 @@ struct EditKeys: NSViewRepresentable {
             if event.keyCode == 123 || event.keyCode == 124, held.isSubset(of: .shift) {
                 model.step((event.keyCode == 124 ? 1 : -1) * (held.contains(.shift) ? 10 : 1))
                 return true
+            }
+            // + is Shift-= on most keyboards, so = counts too. With Command works as well, as in other apps.
+            if held.isSubset(of: [.shift, .command]), let c = event.charactersIgnoringModifiers, ["+", "=", "-", "_", "[", "]"].contains(c) {
+                model.selected?.zoomTimeline(["+", "=", "]"].contains(c), around: model.playhead); return true
             }
             // Up and down belong to the video list when there are no markers to move between.
             if held.isEmpty, event.keyCode == 125 || event.keyCode == 126, model.selected?.markers.isEmpty == false { model.goToMarker(event.keyCode == 125 ? 1 : -1); return true }
