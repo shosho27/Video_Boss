@@ -6,6 +6,7 @@ struct AgentJob: Codable, Identifiable {
     var id: String
     var kind: String
     var agent: String
+    var app: String?                 // which AI app's switch covers it; missing in records from before 0.19.0
     var subject: String
     var created: Date
     var state = "queued"
@@ -48,9 +49,9 @@ final class AgentJobs: ObservableObject {
     }
     var active: [AgentJob] { list.filter(\.active) }
 
-    func add(_ kind: String, _ request: [String: Any], agent: String, subject: String) throws -> AgentJob {
+    func add(_ kind: String, _ request: [String: Any], agent: String, app: String, subject: String) throws -> AgentJob {
         let stamp = DateFormatter(); stamp.locale = Locale(identifier: "en_US_POSIX"); stamp.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        let job = AgentJob(id: "\(stamp.string(from: Date()))-\(UUID().uuidString.prefix(4).lowercased())", kind: kind, agent: agent, subject: subject, created: Date())
+        let job = AgentJob(id: "\(stamp.string(from: Date()))-\(UUID().uuidString.prefix(4).lowercased())", kind: kind, agent: agent, app: app, subject: subject, created: Date())
         try save(job)
         requests[job.id] = request
         list.insert(job, at: 0)
@@ -63,7 +64,7 @@ final class AgentJobs: ObservableObject {
         canceled.insert(id)
         if job.state == "queued" { finish(id, "canceled", "Canceled before it started.") } else { stops[id]?() }
     }
-    func cancelAll() { active.forEach { cancel($0.id) } }
+    func cancelAll(app: String? = nil) { active.filter { app == nil || $0.app == app }.forEach { cancel($0.id) } }
 
     private func save(_ job: AgentJob) throws {
         try MCPTransport.prepare()

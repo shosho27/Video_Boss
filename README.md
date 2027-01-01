@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.18.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.19.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -46,10 +46,18 @@ cloud service, nothing to install besides the app.
 
 ## Control Video Boss with AI (MCP)
 
-Video Boss includes a local Model Context Protocol (MCP) server for Claude, Codex, Grok and other clients that
-support MCP stdio servers. Open Video Boss and turn on **MCP** at the top of the window. It is **off by default**, and
-no agent can turn it on. The badge beside it shows which agents are connected, how many jobs they have and what they
-are doing.
+Video Boss includes a local Model Context Protocol (MCP) server for AI apps that run on your Mac. Open Video Boss and
+click **AI assistant…** at the top of the window. Claude, ChatGPT (Codex), Gemini CLI, Antigravity, Grok, OpenCode and
+"Other apps" each have:
+
+- **a switch.** Every app starts **off** and no MCP tool can turn one on. Switching one off takes effect at its next
+  request and stops its jobs; the others carry on. The **MCP** switch in the main window stops every app at once.
+- **a command or settings to copy**, with setup steps. Turn the switch on, paste the command into Terminal, and reopen
+  the AI app.
+- **a status line:** switched off, waiting for its first connection, connected, and when it last used Video Boss.
+
+The switches keep apps apart for you; they aren't passwords. Apps are told apart by the `app=` part of the command, or by
+name if you connected one before 0.19.0. Phones and websites can't connect, because the server runs only on your Mac.
 
 Agents can export, compress, split, save frames, download and transcribe. Each request is a **job** with its own ID:
 it runs apart from the window, saves into its own new folder (default `~/Movies/Video Boss`) and never overwrites a
@@ -58,18 +66,16 @@ that changed since they read it. Turning MCP off, or closing Video Boss, stops t
 
 Transcript wording is returned only when an agent calls `read_transcript`; it then goes to that AI service.
 
-Add the server to your client (adjust the app path):
+For Claude, the copied command looks like this:
 
 ```sh
-claude mcp add --scope user videoboss -- "/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP"
-codex mcp add videoboss -- "/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP"
-grok mcp add videoboss "/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP"
+claude mcp add --scope user videoboss -- '/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP' app=claude
 ```
 
-Restart the client afterwards. Checks (made-up media, temporary folders; the two suites can run at the same time):
+If you move Video Boss, set up each AI app again. Checks (made-up media, temporary folders; the three suites can run at the same time):
 
 ```sh
-python3 Scripts/mcp_checks.py "dist/Video Boss.app" jobs     # or: guards
+python3 Scripts/mcp_checks.py "dist/Video Boss.app" jobs     # or: guards, apps
 ```
 
 ## Install
@@ -111,7 +117,8 @@ see [Licenses/THIRD_PARTY_NOTICES.txt](Licenses/THIRD_PARTY_NOTICES.txt), also i
 
 ## Project notes
 
-- **Status:** every feature above has been tried and confirmed by the maintainer, except: a video with no captions has
+- **Status:** every feature above has been tried and confirmed by the maintainer, except: the AI assistant panel (0.19.0) is waiting for
+  his review, a video with no captions has
   only been tried with a clip that has no speech, and the app hasn't been tried on a Mac that never had Homebrew.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version, what was tested and what was confirmed.
 - [PARITY.md](PARITY.md): features kept in step with the companion Android app,

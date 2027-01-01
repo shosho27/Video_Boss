@@ -1,5 +1,24 @@
 import Foundation
 
+/// The AI apps Video Boss knows. Each has its own switch. The setup command tells the helper which app it serves (app=claude);
+/// connections made without that are told apart by name. This keeps apps apart for Shane; it is not a password.
+struct AIApp: Identifiable {
+    let id: String, name: String, label: String, words: [String]
+    static let all = [
+        AIApp(id: "claude", name: "Claude", label: "Claude", words: ["claude"]),
+        AIApp(id: "codex", name: "Codex", label: "ChatGPT (Codex)", words: ["codex", "chatgpt"]),
+        AIApp(id: "gemini", name: "Gemini", label: "Gemini CLI", words: ["gemini"]),
+        AIApp(id: "antigravity", name: "Antigravity", label: "Antigravity (AGY)", words: ["antigravity"]),
+        AIApp(id: "grok", name: "Grok", label: "Grok", words: ["grok"]),
+        AIApp(id: "opencode", name: "OpenCode", label: "OpenCode", words: ["opencode"]),
+        AIApp(id: "other", name: "Other", label: "Other apps", words: [])
+    ]
+    static func named(_ name: String) -> AIApp? {
+        let low = name.lowercased()
+        return low == "agy" ? all.first { $0.id == "antigravity" } : all.first { $0.words.contains { low.contains($0) } }
+    }
+}
+
 /// Files shared by the app and its MCP helper. VB_MCP_DIR lets checks use a temporary folder.
 enum MCPTransport {
     // "MCP 2": 0.16.0 answers requests in "MCP", so the two versions never pick up each other's.

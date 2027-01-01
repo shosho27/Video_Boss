@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0 - 2027-01-01 (not released)
+- New AI assistant panel, modelled on Plan It Coach It's: a switch, a command or settings to copy, setup steps and a status line (with last use) for Claude, ChatGPT (Codex), Gemini CLI, Antigravity, Grok, OpenCode and other apps.
+- Every AI app starts off, including ones connected before this version. Switching one off refuses its next request and stops only its jobs. The MCP switch still stops everything.
+- Tested with `Scripts/mcp_checks.py`: jobs (117 checks), guards (76) and the new apps suite (53) pass. The Claude, Codex, Gemini, Antigravity and Grok commands were each accepted by that tool using a throwaway home folder.
+- Not tested: the OpenCode command (not installed here; written from its docs), and a real request from each AI app through the new panel. Waiting for Shane's review.
+
 ## 0.18.0 - 2026-12-23
 - GameChanger (web.gc.com) game videos. yt-dlp has no GameChanger support and the videos need a signed-in account, so a Download link on gc.com opens a GameChanger window in Video Boss. You sign in there once; the window watches the video data the page loads (each video's HLS stream link and its CloudFront access cookies) and lists the game's videos with checkboxes. Download selected hands them to yt-dlp with those cookies, one after another, named after the team and date. GameChanger Sign-in… in the Download tab opens the window; Sign out clears the stored sign-in. The cookies are blanked out of the session log.
 - The Download tab now runs a queue, so several videos can be downloaded in a row; clicking Download selected again for a video already downloading or waiting is skipped.

@@ -8,6 +8,8 @@ final class MCPBridge: ObservableObject {
     @Published private(set) var agents: [String] = []
     @Published private(set) var recent: (agent: String, text: String, at: Date)?
     @Published private(set) var listening = false
+    @Published private(set) var apps: [String: AIAppState] = [:]
+    @Published private(set) var connectedApps = Set<String>()
     private var previewWindow: NSWindow?
     private var previewPlayer: AVPlayer?
     /// Off until Shane turns it on in the window. Read for every request, so switching off takes effect at once.
@@ -25,12 +27,12 @@ final class MCPBridge: ObservableObject {
             claimed = MCPTransport.claim()
         }
         guard let lock = claimed else { return }
-        listening = true; jobs.log = log; jobs.load()
+        listening = true; jobs.log = log; jobs.load(); refreshApps()
         log.add("MCP is \(Self.enabled ? "on" : "off")")
         defer { jobs.cancelAll(); MCPTransport.release(lock); listening = false }
         var tick = 0
         while !Task.isCancelled {
-            if tick % 10 == 0 { refreshAgents() }
+            if tick % 10 == 0 { refreshAgents(); refreshApps() }
             tick += 1
             let files = (try? FileManager.default.contentsOfDirectory(at: MCPTransport.directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
             for request in files where ["request", "response"].contains(request.pathExtension) {
@@ -41,7 +43,8 @@ final class MCPBridge: ObservableObject {
                 do {
                     let input = try MCPTransport.decode(Data(contentsOf: request))
                     let name = input["name"] as? String ?? "", agent = input["agent"] as? String ?? "Agent"
-                    do { reply = try await execute(name, input["arguments"] as? [String: Any] ?? [:], agent: agent, app: app, log: log) }
+                    let source = (input["app"] as? String).flatMap { id in AIApp.all.first { $0.id == id } } ?? AIApp.named(agent) ?? AIApp.all.last!
+                    do { reply = try await execute(name, input["arguments"] as? [String: Any] ?? [:], agent: agent, source: source, app: app, log: log) }
                     catch { reply = ["error": error.localizedDescription]; log.add("MCP \(agent): \(name) refused: \(error.localizedDescription)") }
                 } catch { reply = ["error": "The request could not be read."] }
                 if FileManager.default.fileExists(atPath: request.path) {
@@ -55,16 +58,47 @@ final class MCPBridge: ObservableObject {
 
     private func refreshAgents() {
         let files = (try? FileManager.default.contentsOfDirectory(at: MCPTransport.clients, includingPropertiesForKeys: nil)) ?? []
+        var ids = Set<String>()
         let names = files.compactMap { file -> String? in
             guard let data = try? Data(contentsOf: file), let client = try? MCPTransport.decode(data), let pid = client["pid"] as? Int else { return nil }
-            if kill(pid_t(pid), 0) == 0 || errno == EPERM { return client["name"] as? String }
+            if kill(pid_t(pid), 0) == 0 || errno == EPERM {
+                let name = client["name"] as? String
+                ids.insert(client["app"] as? String ?? AIApp.named(name ?? "")?.id ?? "other")
+                return name
+            }
             try? FileManager.default.removeItem(at: file); return nil
         }
         let now = Array(Set(names)).sorted()
         if now != agents { agents = now }
+        if ids != connectedApps { connectedApps = ids }
         if let recent, Date().timeIntervalSince(recent.at) > 6 { self.recent = nil }
     }
     var tasks: [String] { jobs.active.reversed().map(\.doing) + (recent.map { ["\($0.agent) is \($0.text)"] } ?? []) }
+
+    // MARK: Each AI app's own switch
+    func refreshApps() {
+        let now = AIAppState.load()
+        guard now != apps else { return }
+        apps = now
+        for app in AIApp.all where !isOn(app.id) { jobs.cancelAll(app: app.id) }
+    }
+    func isOn(_ id: String) -> Bool { apps[id]?.on ?? false }
+    func setApp(_ app: AIApp, on: Bool, log: SessionLog) {
+        refreshApps()
+        apps[app.id, default: AIAppState()].on = on
+        do { try AIAppState.save(apps) } catch {
+            log.add("Could not save the \(app.label) switch: \(error.localizedDescription)"); refreshApps()
+            if !on { jobs.cancelAll(app: app.id) }
+            return
+        }
+        log.add("MCP: \(app.label) switched \(on ? "on" : "off")")
+        if on { UserDefaults.standard.set(true, forKey: "mcpEnabled") } else { jobs.cancelAll(app: app.id) }
+    }
+    private func markUsed(_ app: AIApp) {
+        guard Date().timeIntervalSince(apps[app.id]?.lastUsed ?? .distantPast) > 5 else { return }
+        apps[app.id, default: AIAppState()].lastUsed = Date()
+        try? AIAppState.save(apps)
+    }
 
     /// Changes whenever the window's clips, order, ranges or rotation change, whoever changed them.
     private func revision(_ trim: TrimModel) -> String {
@@ -78,20 +112,29 @@ final class MCPBridge: ObservableObject {
         return out
     }
 
-    private func execute(_ name: String, _ args: [String: Any], agent: String, app: AppState, log: SessionLog) async throws -> [String: Any] {
+    private func execute(_ name: String, _ args: [String: Any], agent: String, source: AIApp, app: AppState, log: SessionLog) async throws -> [String: Any] {
         let trim = app.trim, transcript = app.transcript
         func fail(_ message: String) -> VBError { VBError(message: message) }
         guard Self.enabled else {
             if name == "status" { return ["version": AppInfo.version, "mcp_switch": "off", "message": "Shane can turn on MCP at the top of the Video Boss window."] }
             throw fail("MCP is switched off in Video Boss. Ask Shane to turn it on at the top of the window.")
         }
+        refreshApps()   // so switching one app off takes effect at its next request
+        let appOff = "\(source.label) is switched off in Video Boss. Ask Shane to open AI assistant at the top of the window and turn on \(source.label)."
+        guard isOn(source.id) else {
+            if name == "status" { return ["version": AppInfo.version, "mcp_switch": "on", "app": source.label, "app_switch": "off", "message": appOff] }
+            throw fail(appOff)
+        }
+        markUsed(source)
         if let text = Self.actions[name] { recent = (agent, text, Date()); log.add("MCP \(agent): \(name)") }
         func start(_ request: [String: Any], _ subject: String) throws -> [String: Any] {
+            // Reading the files above takes a moment, so a switch may have been turned off since.
+            guard Self.enabled, isOn(source.id) else { throw fail(appOff) }
             if let folder = request["output_dir"] as? String {
                 var isFolder: ObjCBool = false
                 guard folder.hasPrefix("/"), FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else { throw fail("output_dir must be an existing folder's absolute path.") }
             }
-            return ["job_id": try jobs.add(name, request, agent: agent, subject: subject).id, "state": "queued", "next": "Poll job with this job_id."]
+            return ["job_id": try jobs.add(name, request, agent: agent, app: source.id, subject: subject).id, "state": "queued", "next": "Poll job with this job_id."]
         }
         func link() throws -> String {
             guard let url = (args["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), let parts = URL(string: url),
@@ -104,7 +147,7 @@ final class MCPBridge: ObservableObject {
         }
         switch name {
         case "status":
-            return ["version": AppInfo.version, "mcp_switch": "on", "connected": agents, "active_jobs": jobs.active.map(describe),
+            return ["version": AppInfo.version, "mcp_switch": "on", "app": source.label, "app_switch": "on", "connected": agents, "active_jobs": jobs.active.map(describe),
                     "queue_revision": revision(trim), "window_busy": trim.busy, "window_status": trim.status,
                     "selected": trim.items.firstIndex { $0.id == trim.selectedID }.map { $0 + 1 } as Any? ?? NSNull(),
                     "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "error": $0.loadError as Any? ?? NSNull()] },
@@ -187,10 +230,13 @@ struct AgentBar: View {
     @ObservedObject var bridge: MCPBridge
     @ObservedObject var jobs: AgentJobs
     @Binding var enabled: Bool
+    @EnvironmentObject var log: SessionLog
+    @State private var showApps = false
     private var active: Bool { enabled && (!bridge.agents.isEmpty || !jobs.active.isEmpty) }
     private var badge: String {
         guard enabled else { return "MCP off" }
         guard bridge.listening else { return "MCP waiting · another Video Boss is open" }
+        guard AIApp.all.contains(where: { bridge.isOn($0.id) }) else { return "MCP on · no AI app switched on" }
         guard active else { return "MCP on · no agent connected" }
         let count = jobs.active.count
         return (["MCP active"] + (bridge.agents.isEmpty ? [] : [bridge.agents.joined(separator: ", ")]) + (count > 0 ? ["\(count) job\(count == 1 ? "" : "s")"] : [])).joined(separator: " · ")
@@ -198,11 +244,13 @@ struct AgentBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Toggle("MCP", isOn: $enabled).toggleStyle(.switch)
-                .help("Lets Claude, Codex and Grok use Video Boss. If you ask one to read a transcript, its wording goes to that AI service. Turning this off stops agents' jobs.")
+                .help("Lets the AI apps you switched on under AI assistant use Video Boss. If you ask one to read a transcript, its wording goes to that AI service. Turning this off stops agents' jobs.")
             Text(badge).font(.system(size: 12, weight: .semibold)).foregroundStyle(enabled ? .white : .primary).lineLimit(1)
                 .padding(.horizontal, 12).padding(.vertical, 5)
                 .background(active ? Color(red: 0.22, green: 0.48, blue: 0.25) : enabled ? Color(red: 0.25, green: 0.33, blue: 0.50) : Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
                 .fixedSize()
+            Button("AI assistant…") { showApps = true }
+                .help("Connect Claude, ChatGPT and other AI apps, and switch each one on or off")
             if enabled {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(bridge.tasks.prefix(2).enumerated()), id: \.offset) { _, task in
@@ -213,5 +261,6 @@ struct AgentBar: View {
             }
             Spacer(minLength: 0)
         }
+        .sheet(isPresented: $showApps) { AIAssistantView(bridge: bridge, enabled: enabled).environmentObject(log) }
     }
 }

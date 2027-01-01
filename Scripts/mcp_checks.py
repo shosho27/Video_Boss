@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks Video Boss's MCP with made-up media and temporary folders. Opens a test copy of the app.
 
-  python3 Scripts/mcp_checks.py "<path>/Video Boss.app" jobs|guards
+  python3 Scripts/mcp_checks.py "<path>/Video Boss.app" jobs|guards|apps
 
 The suites use separate folders, so they can run at the same time.
 """
@@ -28,6 +28,13 @@ def check(what, ok, detail=""):
     passed += 1
 
 
+def switches(**apps):   # each AI app's own switch, in this suite's temporary folder
+    folder = ROOT / "mcp"; folder.mkdir(exist_ok=True); f = folder / "apps.json"
+    now = json.loads(f.read_text()) if f.exists() else {}
+    for k, v in apps.items(): now.setdefault(k, {})["on"] = v
+    (folder / "apps.new").write_text(json.dumps(now)); os.replace(folder / "apps.new", f)
+
+
 def launch(on=True):
     global app   # the launch argument overrides the saved switch without changing it
     app = subprocess.Popen([str(APP), "-mcpEnabled", "YES" if on else "NO", "-ApplePersistenceIgnoreState", "YES"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -50,8 +57,8 @@ def probe(path):
 
 
 class Agent:
-    def __init__(self, name):
-        self.p = subprocess.Popen([str(HELPER)], env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); self.n = 0
+    def __init__(self, name, *args):
+        self.p = subprocess.Popen([str(HELPER), *args], env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); self.n = 0
         self.hello = self.ask("initialize", protocolVersion="2025-06-18", clientInfo={"name": name})
 
     def ask(self, method, **params):
@@ -85,6 +92,7 @@ class Agent:
 def jobs():
     a = clip("One.mp4", speech="The quick brown fox jumps over the lazy dog."); b = clip("Two.mp4", 4, "640x360"); big = clip("Big.mp4", 90, "1280x720")
     before = {p: p.read_bytes() for p in MEDIA.iterdir()}
+    switches(claude=True, codex=True)
     launch(); c, d = Agent("claude-code"), Agent("codex-mcp-client"); c.ready()
     ids = {"export": c.ok("export", segments=[{"path": a, "start": 0, "end": 1}, {"path": b, "start": 1, "end": 2.5}]),
            "split": d.ok("split", path=a, at=[2, 4]), "frames": c.ok("frames", path=b, per_second=1, format="JPEG"),
@@ -118,6 +126,7 @@ def jobs():
 
 
 def guards():
+    switches(claude=True, grok=True)
     a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
     check("no tool turns the switch on", len(names) == 16 and not [n for n in names if re.search("enable|switch|setting", n)], names)
@@ -152,5 +161,25 @@ def guards():
     p.stdin.close(); p.wait(); time.sleep(1.6); check("a departed agent is dropped", c.ok("status")["connected"] == ["Claude", "Grok"])
 
 
-t = time.time(); {"jobs": jobs, "guards": guards}[SUITE]()
+def apps():
+    big = clip("Big.mp4", 90, "1280x720"); launch()
+    c, g, o = Agent("mcp", "app=claude"), Agent("claude-lookalike", "app=gemini"), Agent("My Editor", "app=other")
+    s = c.ready(); check("every app starts off", s["app_switch"] == "off" and s["app"] == "Claude" and "clips" not in s, s)
+    names = [t["name"] for t in c.ask("tools/list")["tools"]]
+    for n in names:
+        if n != "status": check(n + " says its app is off", "Claude is switched off" in c.refused(n))
+    saved = lambda: json.loads((ROOT / "mcp/apps.json").read_text())
+    check("a refused app isn't marked as used", not (ROOT / "mcp/apps.json").exists())
+    switches(claude=True); s = c.ok("status"); check("one switch lets one app in", s["app_switch"] == "on" and s["connected"] == ["Claude", "Gemini", "My Editor"], s)
+    check("the others stay out", "Gemini CLI is switched off" in g.refused("jobs") and "Other apps is switched off" in o.refused("jobs"))
+    check("last use kept", "lastUsed" in saved()["claude"] and "gemini" not in saved(), saved())
+    switches(gemini=True, other=True); o.ok("jobs"); mine = c.ok("compress", path=big, target_mb=8)["job_id"]; theirs = g.ok("export", segments=[{"path": big, "end": 2}])["job_id"]
+    switches(claude=False); check("off takes effect at once", "switched off" in c.refused("job", job_id=mine))
+    check("the other app's job still finishes", len(g.wait(theirs)["outputs"]) == 1)
+    check("other switches kept", saved()["gemini"]["on"] and saved()["other"]["on"] and not saved()["claude"]["on"], saved())
+    check("the switched-off app's job stopped", g.wait(mine, "canceled")["outputs"] == [])
+    app.kill(); app.wait(); launch(); g.ready(); check("switches survive a restart", "switched off" in c.refused("jobs") and not g.call("jobs")[1])
+
+
+t = time.time(); {"jobs": jobs, "guards": guards, "apps": apps}[SUITE]()
 print("PASS [%s] %d checks in %.0f s" % (SUITE, passed, time.time() - t)); done()
