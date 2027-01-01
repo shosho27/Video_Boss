@@ -30,16 +30,32 @@ extension TrimModel {
         get { UserDefaults.standard.object(forKey: "drawFreeze") as? Double ?? 3 }
         set { UserDefaults.standard.set(newValue, forKey: "drawFreeze") }
     }
-    /// Adds a drawing, and a freeze on its frame unless that frame already has one. One ⌘Z takes both away.
+    /// Adds a drawing, and a freeze on its frame unless that frame already has one. It goes away when the freeze ends. One ⌘Z takes both away.
     func addDrawing(_ d: Drawing) {
         guard let item = selected else { return }
-        rememberDrawings(); item.drawings.append(d); selectedDrawing = d.id
+        rememberDrawings(); var d = d
         let seconds = Self.drawFreeze
         if seconds > 0, !item.extras.freezes.contains(where: { abs($0.at - d.start) < 0.02 }) {
             item.extras.freezes.append(Freeze(at: d.start, seconds: seconds, auto: true)); item.extras.freezes.sort { $0.at < $1.at }
         }
         let held = item.extras.freezes.first { abs($0.at - d.start) < 0.02 }
-        status = "\(d.kind.rawValue) added at \(TimeFormat.string(d.start))." + (held.map { " The picture freezes there for \(TimeFormat.string($0.seconds)); change that in the list." } ?? " Change its times in the Draw list.")
+        if held != nil { d.end = d.start + Drawing.held }
+        item.drawings.append(d); selectedDrawing = d.id
+        status = "\(d.kind.rawValue) added at \(TimeFormat.string(d.start))." + (held.map { " It shows while the picture freezes there for \(TimeFormat.string($0.seconds)); change that in the list." } ?? " Change its times in the Draw list.")
+    }
+    /// Drawings that lost their freeze show for three seconds again instead of a single frame.
+    static func settle(_ item: TrimItem) {
+        for i in item.drawings.indices where item.drawings[i].isHeld && !item.extras.freezes.contains(where: { abs($0.at - item.drawings[i].start) < 0.02 }) {
+            item.drawings[i].end = min(max(item.duration, item.drawings[i].start + 0.1), item.drawings[i].start + Drawing.lasting)
+        }
+    }
+    /// Drawings on a frozen frame go along when the freeze is moved.
+    func moveFreeze(_ id: UUID, to t: Double) {
+        guard let item = selected, let i = item.extras.freezes.firstIndex(where: { $0.id == id }) else { return }
+        let old = item.extras.freezes[i].at, new = min(max(0, t), item.duration - 0.05); guard new != old else { return }
+        rememberDrawings()
+        for n in item.drawings.indices where item.drawings[n].isHeld && abs(item.drawings[n].start - old) < 0.02 { item.drawings[n].start = new; item.drawings[n].end = new + Drawing.held }
+        item.extras.freezes[i].at = new; item.extras.freezes.sort { $0.at < $1.at }; Self.settle(item)
     }
     /// The freeze a drawing made, when no other drawing starts on that frame.
     private func ownFreeze(of id: UUID?, _ item: TrimItem) -> Int? {
@@ -53,7 +69,7 @@ extension TrimModel {
         if d.start != item.drawings[i].start, let f = ownFreeze(of: id, item), !item.extras.freezes.contains(where: { abs($0.at - d.start) < 0.02 }) {
             item.extras.freezes[f].at = d.start; item.extras.freezes.sort { $0.at < $1.at }
         }
-        item.drawings[i] = d
+        item.drawings[i] = d; Self.settle(item)
     }
 }
 
@@ -112,7 +128,8 @@ struct DrawingCanvas: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             guard let item, let model, item.duration > 0, !model.busy, picture.contains(convert(event.locationInWindow, from: nil)) else { return }
-            model.stopPlayback()
+            let moving = model.player.rate != 0; model.stopPlayback()
+            if moving { model.seek(model.player.currentTime().seconds) }   // the frame that is really on screen, so the drawing stays on it
             let p = spot(event), s = picture.size; at = p; before = item.drawings; grab = nil
             if let d = chosen {   // the selected one can be reshaped or moved even while a tool is on
                 let h = handles(d); let near = { (i: Int) in hypot((h[i].x - p.x) * s.width, (h[i].y - p.y) * s.height) < 11 }
@@ -186,9 +203,16 @@ struct DrawingPanel: View {
         HStack(spacing: 6) {
             Button { model.selectedDrawing = d.id; model.seek(d.start) } label: { Image(systemName: d.kind.symbol).foregroundStyle(Color(nsColor: d.color.color)).frame(width: 18) }
                 .buttonStyle(.borderless).help("Jump to this \(d.kind.rawValue.lowercased()) and select it")
-            TimeBox(value: d.start) { t in model.changeDrawing(d.id) { $0.start = min(max(0, t), $0.end - 0.1) } }.help("When it appears")
-            Text("–")
-            TimeBox(value: d.end) { t in model.changeDrawing(d.id) { $0.end = max(min(item.duration, t), $0.start + 0.1) } }.help("When it goes away")
+            TimeBox(value: d.start) { t in
+                model.changeDrawing(d.id) { if $0.isHeld { $0.start = min(max(0, t), item.duration - 0.05); $0.end = $0.start + Drawing.held } else { $0.start = min(max(0, t), $0.end - 0.1) } }
+            }.help("When it appears")
+            if d.isHeld {
+                Menu("while frozen") { Button("Keep it 3 seconds longer") { model.changeDrawing(d.id) { $0.end = min(item.duration, $0.start + Drawing.lasting) } } }
+                    .controlSize(.small).fixedSize().help("It goes away when the freeze ends. Change the freeze's length below")
+            } else {
+                Text("–")
+                TimeBox(value: d.end) { t in model.changeDrawing(d.id) { $0.end = max(min(item.duration, t), $0.start + 0.1) } }.help("When it goes away")
+            }
             if d.kind == .text {
                 TextField("Words to show", text: Binding(get: { item.drawings.first { $0.id == d.id }?.text ?? "" }, set: { v in
                     if let i = item.drawings.firstIndex(where: { $0.id == d.id }) { item.drawings[i].text = v }

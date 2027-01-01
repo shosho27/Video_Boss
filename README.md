@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.24.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.25.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -41,7 +41,7 @@ cloud service, nothing to install besides the app.
 - **Markers** can have a color and a note. **Find scenes** adds one at every cut; its arrow offers fewer or more.
 - **Chapter list:** the left column shows your markers as chapters with their notes while you work, and highlights the one you're in.
   Click one to jump to it.
-- **Draw** arrows, circles, boxes and text on the video. Each shows for the times you set and is kept in every saved video and
+- **Draw** arrows, circles, boxes and text on the video. Each shows while its frame is frozen, then goes away, and is kept in every saved video and
   image. Drag a drawing to move it; ⌘Z undoes and Delete removes.
 - **Freeze** the frame on screen for 1 to 60 seconds, for example while a drawing explains it. Drawing something freezes its frame for 3 seconds
   by itself; change the length in the list, or change or turn off the default in the **Freeze** menu under **When I draw**. The video is silent during a freeze.

@@ -41,6 +41,13 @@ import AppKit
         try! fm.copyItem(at: first, to: again.deletingLastPathComponent().appendingPathComponent("a.mp4"))
         (m, e) = await fresh(again); check("looks beside the project too", same(m) && m.items[0].loadError == nil, m.status)
 
+        do {   // drawings from 0.23 and 0.24 stayed up after their own freeze
+            let old = TrimModel(); old.add([b]); while old.items[0].duration == 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
+            old.items[0].drawings = [Drawing(kind: .box, x1: 0, y1: 0, x2: 1, y2: 1, start: 2, end: 5, color: .red, size: .small), Drawing(kind: .box, x1: 0, y1: 0, x2: 1, y2: 1, start: 6, end: 9, color: .red, size: .small)]
+            old.items[0].extras.freezes = [Freeze(at: 2, seconds: 3, auto: true)]; let f = dir.appendingPathComponent("Old.videoboss"); try! old.writeCopy(to: f)
+            let now = try! String(contentsOf: f, encoding: .utf8); try! now.replacingOccurrences(of: "Video Boss \(AppInfo.version)", with: "Video Boss 0.24.0").write(to: f, atomically: true, encoding: .utf8)
+            let (o, _) = await fresh(f); check("old drawings end with their freeze now, others stay", o.items[0].drawings.map(\.isHeld) == [true, false], o.items[0].drawings.map(\.end))
+        }
         let junk = file.deletingLastPathComponent().appendingPathComponent("junk.videoboss")
         for (text, words) in [("hello", "isn't a Video Boss project"), ("{\"format\": 99, \"videos\": []}", "newer Video Boss"), ("{\"format\": 1}", "damaged")] {
             try! text.write(to: junk, atomically: true, encoding: .utf8)

@@ -67,6 +67,9 @@ extension TrimModel {
             item.start = v.start; item.end = v.end; item.turns = ((v.turns % 4) + 4) % 4
             item.savedRange = (v.start, v.end); item.savedBookmark = v.bookmark
             item.setMarkers(v.markers); item.drawings = v.drawings ?? []; item.extras = v.extras ?? Extras()
+            if ["Video Boss 0.23.0", "Video Boss 0.24.0"].contains(file.savedBy) {   // these left drawings up for three seconds after their own freeze
+                for i in item.drawings.indices where abs(item.drawings[i].end - item.drawings[i].start - Drawing.lasting) < 0.01 && item.extras.freezes.contains(where: { $0.auto == true && abs($0.at - item.drawings[i].start) < 0.02 }) { item.drawings[i].end = item.drawings[i].start + Drawing.held }
+            }
             for i in item.extras.voices.indices { let o = item.extras.voices[i]; item.extras.voices[i].path = Self.find(o.path, o.bookmark, beside: url).path }
             return item
         }

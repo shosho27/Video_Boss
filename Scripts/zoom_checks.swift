@@ -2,16 +2,21 @@ import SwiftUI
 import AppKit
 import AVFoundation
 
+/// Counts as the app in front without taking the screen: macOS gives clicks on an app behind another to its buttons only, and when
+/// checks run side by side only one of them is really in front.
+final class ActiveApp: NSApplication { override var isActive: Bool { true } }
+final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; override var canBecomeKey: Bool { true } }
+
 /// Zooms the timeline with its real buttons, then clicks, drags, scrolls and plays on it.
 @MainActor func go() {
-    setvbuf(stdout, nil, _IONBF, 0); let nsapp = NSApplication.shared; nsapp.setActivationPolicy(.accessory)
+    setvbuf(stdout, nil, _IONBF, 0); let nsapp = ActiveApp.shared; nsapp.setActivationPolicy(.accessory)
     UserDefaults.standard.removeObject(forKey: "videoHeight")
     let first = URL(fileURLWithPath: CommandLine.arguments[1]), long = first.deletingLastPathComponent().appendingPathComponent("long.mp4"), p = Process()
     p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ffmpeg")   // 40 minutes, like a game
     p.arguments = ["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=2400", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-g", "20", long.path]; try! p.run(); p.waitUntilExit()
     let app = AppState(), log = SessionLog(); app.tab = 2
     let view = NSHostingView(rootView: ContentView().environmentObject(log).environmentObject(app).frame(width: 1000, height: 900).background(Color.white))
-    let w = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 1000, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+    let w = ActiveWindow(contentRect: NSRect(x: -5000, y: 0, width: 1000, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
     w.appearance = NSAppearance(named: .aqua); w.contentView = view; w.orderBack(nil)
     let t = app.trim; t.player.isMuted = true; t.add([long]); var bad = 0
     func check(_ n: String, _ ok: Bool, _ more: Any = "") { print(ok ? "ok  " : "FAIL", n, more); if !ok { bad += 1 } }

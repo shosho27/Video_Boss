@@ -137,7 +137,7 @@ extension TrimModel {
     func change(_ edit: (inout Extras) -> Void) {
         guard let item = selected else { return }
         var e = item.extras; edit(&e); guard e != item.extras else { return }
-        rememberDrawings(); item.extras = e
+        rememberDrawings(); item.extras = e; Self.settle(item)
     }
 
     func addFreeze(_ seconds: Double) {
@@ -146,6 +146,8 @@ extension TrimModel {
         let at = max(0, min(playhead, item.duration - 0.05))
         if let i = item.extras.freezes.firstIndex(where: { abs($0.at - at) < 0.02 }) { change { $0.freezes[i].seconds = seconds } }
         else { change { $0.freezes.append(Freeze(at: at, seconds: seconds)); $0.freezes.sort { $0.at < $1.at } } }
+        // Drawings already on this frame, with the usual length, now go with it too.
+        for i in item.drawings.indices where abs(item.drawings[i].start - at) < 0.02 && abs(item.drawings[i].end - item.drawings[i].start - Drawing.lasting) < 0.01 { item.drawings[i].end = item.drawings[i].start + Drawing.held }
         status = "The picture freezes at \(TimeFormat.string(at)) for \(TimeFormat.string(seconds)). Draw here to explain it."
     }
 

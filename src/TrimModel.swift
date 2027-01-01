@@ -274,7 +274,7 @@ final class TrimModel: ObservableObject {
 
     func seek(_ t: Double) {
         live?.stop()
-        player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        player.seek(to: CMTime(seconds: t, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero)
         playhead = t
     }
 

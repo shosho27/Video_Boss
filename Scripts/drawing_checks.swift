@@ -72,7 +72,7 @@ import AVFoundation
         while (t.items.first?.duration ?? 0) == 0 { await wait(0.05) }; await wait(1.5)
         let item = t.items[0]; t.seek(2); await wait(0.2)
         t.drawingTool = .arrow; await wait(0.1); await drag((0.2, 0.2), (0.5, 0.6))
-        let arrow = item.drawings.first; check("dragging draws an arrow for three seconds", arrow.map { $0.kind == .arrow && near($0.x1, 0.2) && near($0.y1, 0.2) && near($0.x2, 0.5) && near($0.y2, 0.6) && near($0.start, 2) && near($0.end, 5) } ?? false, arrow as Any)
+        let arrow = item.drawings.first; check("dragging draws an arrow", arrow.map { $0.kind == .arrow && near($0.x1, 0.2) && near($0.y1, 0.2) && near($0.x2, 0.5) && near($0.y2, 0.6) && near($0.start, 2) && $0.isHeld } ?? false, arrow as Any)
         guard !item.drawings.isEmpty else { print("canvas", (all(view).first { $0 is DrawingCanvas.Canvas } as? DrawingCanvas.Canvas).map { ($0.frame, $0.picture, $0.convert($0.bounds, to: nil)) } as Any, t.playhead); exit(1) }
         @MainActor func holds() -> [[Double]] { item.extras.freezes.map { [($0.at * 10).rounded() / 10, $0.seconds] } }
         check("it freezes that frame for three seconds", holds() == [[2, 3]] && near(item.savedLength, 11), holds())
@@ -95,7 +95,19 @@ import AVFoundation
         check("another frame gets its own", holds() == [[2, 5], [6, 3]], holds()); t.changeDrawing(late) { $0.start = 6.5 }; check("the freeze moves with its drawing", holds() == [[2, 5], [6.5, 3]], holds())
         _ = t.removeDrawing(late); check("and goes with it", holds() == [[2, 5]], holds()); _ = t.removeDrawing(item.drawings[1].id); check("but stays while another drawing needs it", holds() == [[2, 5]]); _ = t.undoDrawing()
         TrimModel.drawFreeze = 0; t.seek(7); await wait(0.2); await drag((0.1, 0.1), (0.3, 0.3)); check("it can be switched off", item.drawings.count == 4 && holds() == [[2, 5]], holds()); _ = t.undoDrawing(); UserDefaults.standard.removeObject(forKey: "drawFreeze")
-        t.drawingTool = nil; item.extras.freezes = []; t.seek(2); await wait(0.2)   // the saved files below are compared without freezes
+        // Drawings go when their freeze does
+        check("every drawing ends with the freeze", item.drawings.allSatisfy { $0.isHeld }, item.drawings.map { $0.end - $0.start })
+        t.moveFreeze(item.extras.freezes[0].id, to: 3); check("moving the freeze takes them along", holds() == [[3, 5]] && item.drawings.allSatisfy { near($0.start, 3) && $0.isHeld }, holds()); _ = t.undoDrawing(); check("and undo brings them back", holds() == [[2, 5]] && item.drawings.allSatisfy { near($0.start, 2) })
+        t.change { $0.freezes = [] }; check("without a freeze they show for three seconds", item.drawings.allSatisfy { near($0.end - $0.start, 3) }); t.seek(2); t.addFreeze(3); check("adding one holds them again", item.drawings.allSatisfy { $0.isHeld } && holds() == [[2, 3]])
+        t.saveClip(); while t.busy { await wait(0.05) }; var there: [Double] = []; for s in [1.9, 2.05, 3.5, 4.95, 5.1, 6] { let got = await frame(t.lastOutput!, s); let c = compare(got, item.drawings, 2); there.append(c.drawn > 0.01 && c.wrong < c.drawn / 2 ? 1 : 0) }
+        check("in the saved file they leave as the video moves on", there == [0, 1, 1, 1, 0, 0], there)
+        t.compress(); while t.busy { await wait(0.05) }; there = []; for s in [1.9, 2.1, 4.9, 5.15] { let got = await frame(t.lastOutput!, s); let c = compare(got, item.drawings, 2); there.append(c.wrong < c.drawn / 2 ? 1 : 0) }; check("in Compress MP4 too", there == [0, 1, 1, 0], there)
+        // In the window, also when the click lands while it plays
+        let had = item.drawings.count; t.seek(1.5); await wait(0.3); t.togglePlay(); while t.frozen == nil { await wait(0.02) }; let up = item.drawings.filter { $0.shows(at: t.playhead) }.count; while t.frozen != nil { await wait(0.02) }; await wait(0.2)
+        check("playing shows them during the freeze only", up == had && item.drawings.allSatisfy { !$0.shows(at: t.playhead) } && t.isPlaying, (up, t.playhead))
+        while t.playhead < 3.5 { await wait(0.02) }; t.drawingTool = .arrow; await drag((0.1, 0.1), (0.3, 0.3)); await wait(0.4)
+        check("one drawn while it plays stays on its frame", item.drawings.count == had + 1 && !t.isPlaying && item.drawings.last!.shows(at: t.playhead) && item.drawings.last!.isHeld, (item.drawings.last!.start, t.playhead)); _ = t.undoDrawing()
+        t.drawingTool = nil; item.extras.freezes = []; for i in item.drawings.indices { item.drawings[i].end = 5 }; t.seek(2); await wait(0.2)   // the saved files below are compared without freezes
 
         // Every kind of saved file, with times on and around the edges. None covers the lower right, so a flip would show.
         @MainActor func idle() async { while t.busy { await wait(0.05) } }

@@ -32,7 +32,7 @@ struct ExtrasPanel: View {
             }.controlSize(.small).disabled(item.duration == 0 || model.busy)
             ForEach(e.freezes) { f in
                 row("snowflake", .cyan, selected: model.frozen == f.id, jump: f.at, remove: { model.change { $0.freezes.removeAll { $0.id == f.id } } }) {
-                    TimeBox(value: f.at) { t in model.change { x in if let i = x.freezes.firstIndex(where: { $0.id == f.id }) { x.freezes[i].at = min(max(0, t), item.duration - 0.05); x.freezes.sort { $0.at < $1.at } } } }.help("The frame that freezes")
+                    TimeBox(value: f.at) { t in model.moveFreeze(f.id, to: t) }.help("The frame that freezes")
                     Text("freezes for").foregroundStyle(.secondary)
                     TimeBox(value: f.seconds) { s in model.change { x in if let i = x.freezes.firstIndex(where: { $0.id == f.id }) { x.freezes[i].seconds = min(Freeze.longest, max(0.1, s)) } } }.help("How long it stays")
                     Spacer(minLength: 0)

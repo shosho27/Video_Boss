@@ -17,7 +17,7 @@ let markers: Object = ["type": "array", "maxItems": 1000, "description": "Marker
                        "items": ["type": "object", "properties": ["time": number("Seconds from the start of the source video."), "note": text("Chapter title. Optional."),
                                                                   "color": choice(["Cyan", "Red", "Orange", "Green", "Blue", "Purple", "Pink"], "Shown in Video Boss only. Default Cyan.")] as Object,
                                  "required": ["time"], "additionalProperties": false] as Object]
-let drawings: Object = ["type": "array", "maxItems": 200, "description": "Arrows, circles, boxes and text drawn on the picture, kept in saved videos and images. Positions run 0 to 1 from the top left of the picture as shown, after any turns. To see where things are, save images with frames first.",
+let drawings: Object = ["type": "array", "maxItems": 200, "description": "Arrows, circles, boxes and text drawn on the picture, kept in saved videos and images. Positions run 0 to 1 from the top left of the picture as shown, after any turns. To see where things are, save images with frames first. To show one only during a freeze, start it at the freeze's time and end it 0.02 seconds later.",
                         "items": ["type": "object", "properties": ["kind": choice(["Arrow", "Circle", "Box", "Text"], "What to draw."),
                                                                    "x1": number("Arrow: tail. Circle or Box: one corner. Text: its middle."), "y1": number("Goes with x1; 0 is the top."),
                                                                    "x2": number("Arrow: tip. Circle or Box: opposite corner. Not for Text."), "y2": number("Goes with x2."),

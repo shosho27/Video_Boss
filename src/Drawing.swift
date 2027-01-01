@@ -39,6 +39,9 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
 
     /// Half a millisecond or so of slack keeps a frame that sits exactly on an edge on the right side of it.
     static let slack = 0.001
+    /// A drawing this short is only up while its frame is frozen: it starts on the freeze and goes when the video moves again.
+    static let held = 0.02, lasting = 3.0
+    var isHeld: Bool { end - start < 0.03 }
     func shows(at t: Double) -> Bool { t >= start - Self.slack && t < end - Self.slack }
 
     /// The same place in the picture after one more quarter turn.

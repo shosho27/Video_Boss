@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0 - 2027-01-01 (not released)
+- A drawing goes away when its freeze ends, whatever the freeze's length. Moving the freeze moves its drawings. To leave one up after the freeze, choose **while frozen → Keep it 3 seconds longer** in the Draw list. Drawings without a freeze still show for three seconds.
+- Projects saved by 0.23.0 or 0.24.0 get this too, for drawings whose times weren't changed.
+- Fixed: jumping to a drawing could land a thousandth of a second before it, so it didn't show.
+- Fixed: drawing while the video played could put the drawing on a slightly earlier frame than the one on screen.
+- Asked for by Shane. Tested in saved and compressed videos and in the window, with made-up videos. Not yet seen by Shane.
+
 ## 0.24.0 - 2027-01-01 (not released)
 - Timeline zoom: the − and + keys, [ and ], or the buttons under the timeline, each step half or twice as close, from the whole video down to about two seconds. It zooms around the frame on screen, loads new small pictures for the part in view, follows along while playing and goes along when you jump to a marker. A bar beside the buttons shows where you are and can be dragged. No pinch zoom, as Shane asked.
 - Trim handles, markers, drawings, freezes and voiceovers stay at the right time at every zoom. Zooming changes no edits and isn't saved in projects.
