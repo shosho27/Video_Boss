@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.22.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.23.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -35,10 +35,14 @@ cloud service, nothing to install besides the app.
 - Trim with a player and in/out points, then **Save clip**. Rotate videos in quarter turns.
 - **Editing keys:** J plays backward, K pauses, L plays forward (press J or L again for 2×, 4×, 8×). I sets the start and
   O the end at the frame on screen. ← and → move one frame, or ten with Shift. Space plays the range and M adds a marker.
+  ↑ and ↓ go to the previous and next marker.
 - **Markers** can have a color and a note. **Find scenes** adds one at every cut; its arrow offers fewer or more.
+- **Chapter list:** the left column shows your markers as chapters with their notes while you work, and highlights the one you're in.
+  Click one to jump to it.
 - **Draw** arrows, circles, boxes and text on the video. Each shows for the times you set and is kept in every saved video and
   image. Drag a drawing to move it; ⌘Z undoes and Delete removes.
-- **Freeze** the frame on screen for 1 to 60 seconds, for example while a drawing explains it. The video is silent during a freeze.
+- **Freeze** the frame on screen for 1 to 60 seconds, for example while a drawing explains it. Drawing something freezes its frame for 3 seconds
+  by itself; change the length in the list, or change or turn off the default in the **Freeze** menu under **When I draw**. The video is silent during a freeze.
 - **Voiceover:** **Record voice** plays the video (muted, so it isn't picked up) while you talk, or **Audio file…** adds a
   recording you have. Under a voiceover the video's own sound is lowered, muted or kept. macOS asks for the microphone the first
   time. Recordings are kept in `~/Movies/Video Boss/Voiceovers`.
@@ -48,7 +52,8 @@ cloud service, nothing to install besides the app.
   their times, evenly spaced or one per marker with its note.
 - **Chapters:** markers become chapters, titled with their notes, in videos made with Save clip, Compress MP4 and Combine.
 - **Projects:** save your videos, trims, markers, notes, drawings, freezes, voiceovers and captions to a `.videoboss` file from the **Project** menu (⌘S) and carry on
-  later. A project points to your videos and voiceovers, so keep those files.
+  later. **File → Open Recent** has your last ten.
+  A project points to your videos and voiceovers, so keep those files.
 - **Resize the video** by dragging the handle under it. Double-click the handle to fit it to the window.
 - **Combine** several videos (each trimmed) into one, in the order you set.
 - **Split at markers** into one file per section.

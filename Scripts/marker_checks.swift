@@ -31,6 +31,12 @@ import AVKit
         check("typing goes into the note, not the editing keys", item.info(m).note == "jm ok" && item.markers.count == 3 && t.player.rate == 0 && item.end == item.duration, item.info(m))
         w.makeFirstResponder(nil)
         item.setInfo(m) { $0.color = .red }; item.setInfo(item.markers[2]) { $0.color = .green; $0.note = "Fast break" }
+        typealias R = ChapterSidebar; var rows = R.rows(item)
+        check("the chapter list has every note, like the saved file", rows.map(\.title) == ["Chapter 1", "Chapter 2", "jm ok", "Fast break"] && rows.map(\.title) == t.chapters([item]).map(\.title) && rows.map(\.time) == [0] + item.markers, rows.map(\.title))
+        item.start = item.markers[0]; item.end = 7; rows = R.rows(item)
+        check("trimming takes chapters out of the saved file", rows.map(\.used) == [true, true, false] && rows.filter(\.used).map(\.title) == t.chapters([item]).map(\.title), rows.map(\.title)); item.start = 0; item.end = item.duration
+        item.setInfo(item.markers[0]) { $0.note = "Can we take away the middle before they get into the paint?" }; t.seek(5.5); await wait(0.5)
+        let shot = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: shot); try! shot.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + ".chapters.png")); item.setInfo(item.markers[0]) { $0.note = "" }
         // A found marker with a note survives a new search; a plain one is replaced.
         item.sceneMarkers = [item.markers[0], m]; item.sceneScan = SceneScan(start: item.start, end: item.end, cuts: [SceneCut(time: 10, score: 40)])
         t.findScenes(.normal); await wait(0.3)

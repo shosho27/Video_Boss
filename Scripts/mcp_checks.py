@@ -44,7 +44,11 @@ def clip(name, seconds=6, size="320x240", speech=None):
     out = MEDIA / name
     audio = ["-f", "lavfi", "-i", "sine=duration=%s" % seconds]
     if speech:
-        subprocess.run(["say", "-o", str(ROOT / "s.aiff"), speech], check=True); audio = ["-i", str(ROOT / "s.aiff")]
+        for _ in range(5):   # macOS sometimes cuts speech short when the Mac is busy; this sentence takes about 2.8 seconds
+            subprocess.run(["say", "-o", str(ROOT / "s.aiff"), speech], check=True)
+            if "Duration: 00:00:02" in subprocess.run([str(FFMPEG), "-i", str(ROOT / "s.aiff")], capture_output=True, text=True).stderr: break
+        else: raise SystemExit("The Mac's speech tool kept cutting the test recording short, so transcription wasn't checked.")
+        audio = ["-i", str(ROOT / "s.aiff")]
     subprocess.run([str(FFMPEG), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=%s:rate=30:duration=%s" % (size, seconds)] + audio +
                    ["-pix_fmt", "yuv420p", "-preset", "ultrafast", str(out)], check=True)
     return str(out)

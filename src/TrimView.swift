@@ -18,7 +18,7 @@ struct TrimView: View {
 
     var body: some View {
         HSplitView {
-            queue.frame(minWidth: 180, idealWidth: 210, maxWidth: 280)
+            queue.frame(minWidth: 180, idealWidth: 220, maxWidth: 280)
             editor.frame(minWidth: 460)
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
@@ -68,6 +68,7 @@ struct TrimView: View {
                 .onMove { model.move(from: $0, to: $1) }
             }
             .listStyle(.inset)
+            .frame(maxHeight: model.selected == nil ? .infinity : Double(min(model.items.count, 5)) * 50 + 16)   // the chapters get the rest
             if model.items.isEmpty {
                 Text("Or drop videos here.").font(.caption).foregroundStyle(.secondary)
             } else if model.items.count >= 2 {
@@ -78,6 +79,7 @@ struct TrimView: View {
                 Text("Joins the videos in this order, each trimmed. Drag to reorder.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let item = model.selected { Divider(); ChapterSidebar(item: item, model: model).padding(.top, 2) }
         }.padding(8)
     }
 
@@ -177,7 +179,7 @@ private struct ItemEditor: View {
             HStack(alignment: .top, spacing: 24) {
                 TimeEditor(label: "Start", value: item.start, set: model.setStart)
                 TimeEditor(label: "End", value: item.end, set: model.setEnd)
-                Text("J back · K pause · L play\nJ or L again: faster, up to 8×\nI start · O end · M marker\n← → 1 frame · with Shift, 10 frames")
+                Text("J back · K pause · L play\nJ or L again: faster, up to 8×\nI start · O end · M marker\n↑ ↓ previous or next marker\n← → 1 frame · with Shift, 10 frames")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {

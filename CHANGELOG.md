@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0 - 2027-01-01 (not released)
+- Chapter list in the left column, under the videos: every marker with its color, time and full note, filling in as markers are dropped and notes typed. The chapter on screen is highlighted; click one to jump to it. Markers outside the trim are dimmed, because saved videos won't have them.
+- ↑ and ↓ go to the previous and next marker, and the video keeps playing if it was. With no markers, they move through the video list as before.
+- Drawing an arrow, circle, box or text freezes that frame for 3 seconds. Change each freeze's length in the list; **Freeze → When I draw** changes the default or turns it off. Several drawings on one frame share a freeze. It moves and goes with its drawing, and one ⌘Z takes both away. Drawings an AI app adds don't freeze unless it asks for it.
+- Open Recent in the File menu and the Project menu: the last ten projects you opened or saved. Projects opened by an AI app aren't added.
+- Asked for by Shane. Tested with real key presses and made-up videos in every suite. Not tested: clicking Open Recent in the real menu bar. Not yet seen by Shane.
+
 ## 0.22.0 - 2027-01-01 (not released)
 Last planned step of bringing Shosho Video Frame Capture's features into Video Boss.
 - Freeze: holds the frame on screen for 1 to 60 seconds. Drawings on that frame stay up during the freeze, and later drawings, captions and chapters move with it.

@@ -30,3 +30,4 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Mac 0.20.0, not on Android: find scenes, marker colors and notes, markers as chapters, projects, resizable video.
 - [ ] Mac 0.21.0, not on Android: arrows, circles, boxes and text drawn on the video.
 - [ ] Mac 0.22.0, not on Android: freeze frames, voiceovers, captions in the picture, GIF, MP3 and contact sheets.
+- [ ] Mac 0.23.0, not on Android: chapter list with notes, recent projects. (The ↑ ↓ marker keys need a keyboard.)

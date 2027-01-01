@@ -21,12 +21,39 @@ extension TrimModel {
     }
     func removeDrawing(_ id: UUID?) -> Bool {
         guard let item = selected, item.drawings.contains(where: { $0.id == id }) else { return false }
-        rememberDrawings(); item.drawings.removeAll { $0.id == id }; selectedDrawing = nil; return true
+        rememberDrawings()
+        if let i = ownFreeze(of: id, item) { item.extras.freezes.remove(at: i) }
+        item.drawings.removeAll { $0.id == id }; selectedDrawing = nil; return true
+    }
+    /// How long drawing something freezes its frame. 0 = it doesn't.
+    static var drawFreeze: Double {
+        get { UserDefaults.standard.object(forKey: "drawFreeze") as? Double ?? 3 }
+        set { UserDefaults.standard.set(newValue, forKey: "drawFreeze") }
+    }
+    /// Adds a drawing, and a freeze on its frame unless that frame already has one. One ⌘Z takes both away.
+    func addDrawing(_ d: Drawing) {
+        guard let item = selected else { return }
+        rememberDrawings(); item.drawings.append(d); selectedDrawing = d.id
+        let seconds = Self.drawFreeze
+        if seconds > 0, !item.extras.freezes.contains(where: { abs($0.at - d.start) < 0.02 }) {
+            item.extras.freezes.append(Freeze(at: d.start, seconds: seconds, auto: true)); item.extras.freezes.sort { $0.at < $1.at }
+        }
+        let held = item.extras.freezes.first { abs($0.at - d.start) < 0.02 }
+        status = "\(d.kind.rawValue) added at \(TimeFormat.string(d.start))." + (held.map { " The picture freezes there for \(TimeFormat.string($0.seconds)); change that in the list." } ?? " Change its times in the Draw list.")
+    }
+    /// The freeze a drawing made, when no other drawing starts on that frame.
+    private func ownFreeze(of id: UUID?, _ item: TrimItem) -> Int? {
+        guard let d = item.drawings.first(where: { $0.id == id }), !item.drawings.contains(where: { $0.id != id && abs($0.start - d.start) < 0.02 }) else { return nil }
+        return item.extras.freezes.firstIndex { $0.auto == true && abs($0.at - d.start) < 0.02 }
     }
     func changeDrawing(_ id: UUID, _ edit: (inout Drawing) -> Void) {
         guard let item = selected, let i = item.drawings.firstIndex(where: { $0.id == id }) else { return }
         var d = item.drawings[i]; edit(&d); guard d != item.drawings[i] else { return }
-        rememberDrawings(); item.drawings[i] = d
+        rememberDrawings()
+        if d.start != item.drawings[i].start, let f = ownFreeze(of: id, item), !item.extras.freezes.contains(where: { abs($0.at - d.start) < 0.02 }) {
+            item.extras.freezes[f].at = d.start; item.extras.freezes.sort { $0.at < $1.at }
+        }
+        item.drawings[i] = d
     }
 }
 
@@ -85,7 +112,7 @@ struct DrawingCanvas: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             guard let item, let model, item.duration > 0, !model.busy, picture.contains(convert(event.locationInWindow, from: nil)) else { return }
-            model.player.pause()
+            model.stopPlayback()
             let p = spot(event), s = picture.size; at = p; before = item.drawings; grab = nil
             if let d = chosen {   // the selected one can be reshaped or moved even while a tool is on
                 let h = handles(d); let near = { (i: Int) in hypot((h[i].x - p.x) * s.width, (h[i].y - p.y) * s.height) < 11 }
@@ -121,9 +148,7 @@ struct DrawingCanvas: NSViewRepresentable {
             } else if grab != nil, item.drawings != before { item.past.append((before, item.extras)) }
         }
         private func add(_ d: Drawing) {
-            guard let item, let model else { return }
-            model.rememberDrawings(); item.drawings.append(d); model.selectedDrawing = d.id
-            model.status = "\(d.kind.rawValue) added, \(TimeFormat.string(d.start))–\(TimeFormat.string(d.end)). Change its times in the Draw list."
+            model?.addDrawing(d)
         }
     }
 }

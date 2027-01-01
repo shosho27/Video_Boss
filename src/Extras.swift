@@ -4,8 +4,9 @@ import Foundation
 /// The frame at `at` (seconds in the source video) stays on screen, silent, for `seconds`, then the video carries on.
 struct Freeze: Codable, Equatable, Identifiable, Sendable {
     var at: Double, seconds: Double
+    var auto: Bool?      // made by drawing on that frame, so it goes and moves with the drawing
     var id = UUID()
-    private enum CodingKeys: String, CodingKey { case at, seconds }
+    private enum CodingKeys: String, CodingKey { case at, seconds, auto }
     static let longest = 60.0
 }
 /// A recording that starts at `start` in the source video and keeps playing through freezes.

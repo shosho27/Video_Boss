@@ -106,7 +106,7 @@ extension TrimModel {
             target = panel.url
         }
         guard let target else { return false }
-        do { try save(to: target); return true }
+        do { try save(to: target); RecentProjects.shared.add(target); return true }
         catch { status = "Couldn't save the project: \(error.localizedDescription)"; log?.add(status); NSSound.beep(); return false }
     }
 
@@ -114,8 +114,20 @@ extension TrimModel {
         guard !busy, okToLoseEdits("opening another project") else { return }
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.videoBossProject]; panel.prompt = "Open"
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        openFromMenu(url)
+    }
+
+    func openRecent(_ url: URL) {
+        guard !busy else { status = "Wait for the current job to finish, or cancel it."; return }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            RecentProjects.shared.remove(url); status = "\(url.lastPathComponent) was moved or deleted, so it's off the recent list. Use Open Project to find it."; log?.add(status); NSSound.beep(); return
+        }
+        if okToLoseEdits("opening another project") { openFromMenu(url) }
+    }
+
+    private func openFromMenu(_ url: URL) {
         Task {
-            do { try await openProject(at: url) }
+            do { try await openProject(at: url); RecentProjects.shared.add(url) }
             catch { status = error.localizedDescription; log?.add("Open project: \(status)"); NSSound.beep() }
         }
     }
@@ -159,6 +171,7 @@ struct ProjectMenu: View {
     var body: some View {
         Menu("Project") {
             Button("Open Project…") { model.chooseProject() }.disabled(model.busy)
+            RecentProjectsMenu { model.openRecent($0) }.disabled(model.busy)
             Button("Save Project") { model.saveProject() }.disabled(model.items.isEmpty)
             Button("Save Project As…") { model.saveProject(asNew: true) }.disabled(model.items.isEmpty)
         }.fixedSize().help("Save your videos, trims, markers, notes and drawings to carry on later (⌘S)")

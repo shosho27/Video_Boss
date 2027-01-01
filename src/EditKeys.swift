@@ -2,7 +2,7 @@ import AVFoundation
 import AppKit
 import SwiftUI
 
-/// Editing keys for Trim & Prepare: J/K/L, I/O, M and the left and right arrows. Typing in a text field is left alone.
+/// Editing keys for Trim & Prepare: J/K/L, I/O, M and the arrows. Typing in a text field is left alone.
 struct EditKeys: NSViewRepresentable {
     let model: TrimModel
     let active: Bool
@@ -51,6 +51,8 @@ struct EditKeys: NSViewRepresentable {
                 model.step((event.keyCode == 124 ? 1 : -1) * (held.contains(.shift) ? 10 : 1))
                 return true
             }
+            // Up and down belong to the video list when there are no markers to move between.
+            if held.isEmpty, event.keyCode == 125 || event.keyCode == 126, model.selected?.markers.isEmpty == false { model.goToMarker(event.keyCode == 125 ? 1 : -1); return true }
             guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o", "m"].contains(key) else { return false }
             guard !event.isARepeat else { return true }   // holding L shouldn't race up to full speed
             switch key {
@@ -87,6 +89,18 @@ extension TrimModel {
         stopPlayback()
         current.step(byCount: frames)
         playhead = now
+    }
+
+    /// Down goes to the next marker and up to the one before. The video keeps playing if it was.
+    func goToMarker(_ direction: Int) {
+        guard let item = selected else { return }
+        // While playing, a marker that just went by is skipped, so pressing up twice goes back two.
+        let before = player.rate == 0 ? 0.02 : 1
+        guard let m = direction > 0 ? item.markers.first(where: { $0 > playhead + 0.02 }) : item.markers.last(where: { $0 < playhead - before }) else {
+            status = direction > 0 ? "No marker after this." : "No marker before this."; return
+        }
+        seek(m)
+        let note = item.info(m).note; status = "Marker at \(TimeFormat.string(m))" + (note.isEmpty ? "" : " · \(note)")
     }
 
     /// I: the range starts at the frame on screen. An out point that would fall before it moves to the end of the video.

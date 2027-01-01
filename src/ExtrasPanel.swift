@@ -4,6 +4,7 @@ import SwiftUI
 struct ExtrasPanel: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
+    @AppStorage("drawFreeze") private var drawFreeze = 3.0
     @FocusState private var typing: UUID?
     private var e: Extras { item.extras }
 
@@ -11,8 +12,11 @@ struct ExtrasPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text("Add").foregroundStyle(.secondary)
-                Menu("Freeze") { ForEach([1.0, 2, 3, 5, 10], id: \.self) { s in Button("\(Int(s)) second\(s == 1 ? "" : "s")") { model.addFreeze(s) } } } primaryAction: { model.addFreeze(3) }
-                    .fixedSize().help("Holds the frame on screen for 3 seconds. Click the arrow for another length")
+                Menu("Freeze") { ForEach([1.0, 2, 3, 5, 10], id: \.self) { s in Button("\(Int(s)) second\(s == 1 ? "" : "s")") { model.addFreeze(s) } }
+                    Divider()
+                    Picker("When I draw", selection: $drawFreeze) { Text("Don't freeze").tag(0.0); ForEach([1.0, 2, 3, 5, 10], id: \.self) { s in Text("Freeze for \(Int(s)) second\(s == 1 ? "" : "s")").tag(s) } }.pickerStyle(.menu)
+                } primaryAction: { model.addFreeze(3) }
+                    .fixedSize().help("Holds the frame on screen for 3 seconds. Click the arrow for another length, or to change what drawing does")
                 Button { if model.recording { model.live?.stopRecording() } else { Task { await model.live?.record() } } } label: {
                     Label(model.recording ? "Stop recording" : "Record voice", systemImage: model.recording ? "stop.fill" : "mic").foregroundStyle(model.recording ? .red : .primary)
                 }.help("Plays the video from the frame on screen while you talk. Click again to stop")

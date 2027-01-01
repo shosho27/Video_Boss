@@ -7,7 +7,7 @@ import AVFoundation
 @MainActor func go() {
     setvbuf(stdout, nil, _IONBF, 0)
     let nsapp = NSApplication.shared; nsapp.setActivationPolicy(.accessory)
-    UserDefaults.standard.set(300.0, forKey: "videoHeight")
+    UserDefaults.standard.set(300.0, forKey: "videoHeight"); UserDefaults.standard.removeObject(forKey: "drawFreeze")
     let first = URL(fileURLWithPath: CommandLine.arguments[1]), dir = first.deletingLastPathComponent().appendingPathComponent("gray"); try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     func make(_ name: String, _ size: String) -> URL {
         let u = dir.appendingPathComponent(name), p = Process(); p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ffmpeg")
@@ -74,8 +74,13 @@ import AVFoundation
         t.drawingTool = .arrow; await wait(0.1); await drag((0.2, 0.2), (0.5, 0.6))
         let arrow = item.drawings.first; check("dragging draws an arrow for three seconds", arrow.map { $0.kind == .arrow && near($0.x1, 0.2) && near($0.y1, 0.2) && near($0.x2, 0.5) && near($0.y2, 0.6) && near($0.start, 2) && near($0.end, 5) } ?? false, arrow as Any)
         guard !item.drawings.isEmpty else { print("canvas", (all(view).first { $0 is DrawingCanvas.Canvas } as? DrawingCanvas.Canvas).map { ($0.frame, $0.picture, $0.convert($0.bounds, to: nil)) } as Any, t.playhead); exit(1) }
+        @MainActor func holds() -> [[Double]] { item.extras.freezes.map { [($0.at * 10).rounded() / 10, $0.seconds] } }
+        check("it freezes that frame for three seconds", holds() == [[2, 3]] && near(item.savedLength, 11), holds())
+        await key(6, "z", .command); check("one undo takes the arrow and its freeze", item.drawings.isEmpty && holds().isEmpty); t.drawingTool = .arrow; await wait(0.1); await drag((0.2, 0.2), (0.5, 0.6))
+        t.change { $0.freezes[0].seconds = 5 }
         t.drawingTool = .circle; await mouse(.leftMouseDown, 0.8, 0.8); await mouse(.leftMouseUp, 0.8, 0.8); check("a click alone draws nothing", item.drawings.count == 1)
         t.drawingInk = .blue; await drag((0.6, 0.1), (0.8, 0.4)); check("circle", item.drawings.count == 2 && item.drawings[1].kind == .circle && item.drawings[1].color == .blue)
+        check("a second drawing keeps the length that was set", holds() == [[2, 5]], holds())
         t.drawingTool = nil; await drag((0.7, 0.25), (0.75, 0.35)); check("dragging one moves it", near(item.drawings[1].x1, 0.65) && near(item.drawings[1].y2, 0.5), item.drawings[1])
         await drag((0.85, 0.5), (0.95, 0.6)); check("its corner reshapes it", near(item.drawings[1].x2, 0.95) && near(item.drawings[1].x1, 0.65), item.drawings[1])
         await key(6, "z", .command); check("undo puts it back", near(item.drawings[1].x2, 0.85), item.drawings[1]); await key(51, "\u{7f}"); check("Delete removes the selected one", item.drawings.count == 1); await key(6, "z", .command); check("undo brings it back", item.drawings.count == 2)
@@ -85,6 +90,12 @@ import AVFoundation
         check("no marker was added by typing", item.markers.isEmpty); w.makeFirstResponder(nil)
         item.drawings[2].text = "Help side\nrotates 🏀"; await wait(0.3)
         let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+
+        t.seek(6); await wait(0.2); t.drawingTool = .arrow; await wait(0.1); await drag((0.1, 0.1), (0.3, 0.3)); let late = item.drawings.last!.id
+        check("another frame gets its own", holds() == [[2, 5], [6, 3]], holds()); t.changeDrawing(late) { $0.start = 6.5 }; check("the freeze moves with its drawing", holds() == [[2, 5], [6.5, 3]], holds())
+        _ = t.removeDrawing(late); check("and goes with it", holds() == [[2, 5]], holds()); _ = t.removeDrawing(item.drawings[1].id); check("but stays while another drawing needs it", holds() == [[2, 5]]); _ = t.undoDrawing()
+        TrimModel.drawFreeze = 0; t.seek(7); await wait(0.2); await drag((0.1, 0.1), (0.3, 0.3)); check("it can be switched off", item.drawings.count == 4 && holds() == [[2, 5]], holds()); _ = t.undoDrawing(); UserDefaults.standard.removeObject(forKey: "drawFreeze")
+        t.drawingTool = nil; item.extras.freezes = []; t.seek(2); await wait(0.2)   // the saved files below are compared without freezes
 
         // Every kind of saved file, with times on and around the edges. None covers the lower right, so a flip would show.
         @MainActor func idle() async { while t.busy { await wait(0.05) } }

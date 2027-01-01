@@ -47,6 +47,14 @@ import AppKit
             do { try await t.openProject(at: junk); check("refuses a bad file", false) }
             catch { check("refuses a bad file and keeps the queue", error.localizedDescription.contains(words) && t.items.count == 2, error.localizedDescription) }
         }
+        let store = UserDefaults(suiteName: "VideoBossRecentChecks")!; store.removePersistentDomain(forName: "VideoBossRecentChecks")
+        let r = RecentProjects(store: store), other = dir.appendingPathComponent("Game.videoboss"); for i in 0..<12 { r.add(URL(fileURLWithPath: "/x/\(i).videoboss")) }; r.add(file); r.add(again); r.add(file)
+        check("recents: newest first, once each, ten at most", r.files.count == 10 && r.files[0].path == file.path && r.files[1].path == again.path && RecentProjects(store: store).files == r.files, r.files.count)
+        r.add(other); check("same names show their folder", r.title(other) == "Game — videos" && r.title(again) == "Again", r.title(other)); r.clear(); check("Clear Menu", RecentProjects(store: store).files.isEmpty); store.removePersistentDomain(forName: "VideoBossRecentChecks")
+        let shared = RecentProjects.shared; shared.clear(); let (q, _) = await fresh(again); q.saveProject(); check("saving adds it", shared.files.map(\.path) == [again.path])
+        q.openRecent(file); while q.projectURL != file || q.items.contains(where: { $0.duration == 0 && $0.loadError == nil }) { try? await Task.sleep(nanoseconds: 50_000_000) }; try? await Task.sleep(nanoseconds: 1_500_000_000)
+        check("opening one moves it to the top", shared.files.map(\.path) == [file.path, again.path], shared.files)
+        try! fm.removeItem(at: again); q.openRecent(again); check("a deleted one is named, and leaves the list", q.status.contains("Again.videoboss was moved or deleted") && shared.files.map(\.path) == [file.path] && q.projectURL == file, q.status); shared.clear()
         try! await t.replaceTimeline([Segment(url: b, start: 0, end: 2, turns: 0)]); check("an agent's timeline lets go of the project file", t.projectURL == nil)
         print(bad == 0 ? "PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }
