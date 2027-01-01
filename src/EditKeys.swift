@@ -1,0 +1,105 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+/// Editing keys for Trim & Prepare: J/K/L, I/O and the left and right arrows. Typing in a text field is left alone.
+struct EditKeys: NSViewRepresentable {
+    let model: TrimModel
+    let active: Bool
+    func makeNSView(context: Context) -> Catcher { let v = Catcher(); v.model = model; v.active = active; return v }
+    func updateNSView(_ v: Catcher, context: Context) { v.model = model; v.active = active }
+
+    final class Catcher: NSView {
+        weak var model: TrimModel?
+        var active = false {
+            didSet { if active && !oldValue { DispatchQueue.main.async { [weak self] in self?.leaveTextField() } } }
+        }
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
+                if event.type == .leftMouseDown { MainActor.assumeIsolated { self?.clicked(event) }; return event }
+                return MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
+            }
+        }
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+
+        /// A text field keeps the keyboard until something else takes it, so a click anywhere else gives the keys back to editing.
+        private func clicked(_ event: NSEvent) {
+            guard active, let window, event.window === window, let content = window.contentView else { return }
+            var view = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+            while let v = view { if v is NSTextField || v is NSText { return }; view = v.superview }
+            leaveTextField()
+        }
+        private func leaveTextField() {
+            guard let window, window.attachedSheet == nil, window.firstResponder is NSText else { return }
+            window.makeFirstResponder(nil)
+        }
+
+        /// True when the key was one of ours, so nothing else acts on it.
+        private func handle(_ event: NSEvent) -> Bool {
+            guard active, let window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSText),
+                  let model, model.selected.map({ $0.duration > 0 }) == true else { return false }
+            let held = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if event.keyCode == 123 || event.keyCode == 124, held.isSubset(of: .shift) {
+                model.step((event.keyCode == 124 ? 1 : -1) * (held.contains(.shift) ? 10 : 1))
+                return true
+            }
+            guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o"].contains(key) else { return false }
+            guard !event.isARepeat else { return true }   // holding L shouldn't race up to full speed
+            switch key {
+            case "j": model.shuttle(-1)
+            case "k": model.player.pause()
+            case "l": model.shuttle(1)
+            case "i": model.markIn()
+            default: model.markOut()
+            }
+            return true
+        }
+    }
+}
+
+extension TrimModel {
+    static let topSpeed: Float = 8
+    /// The player's own time; `playhead` can trail it by a twentieth of a second while playing.
+    private var now: Double { let t = player.currentTime().seconds; return t.isFinite ? t : playhead }
+
+    /// L plays forward and J backward. Pressing the same key again doubles the speed, up to 8×. Unlike Play range,
+    /// this runs through the whole video, so the out point can be set later than it is now.
+    func shuttle(_ direction: Float) {
+        guard let current = player.currentItem else { return }
+        stopAtRangeEnd(nil)
+        let rate = player.rate * direction > 0 ? direction * min(abs(player.rate) * 2, Self.topSpeed) : direction
+        if rate < 0, !current.canPlayReverse { status = "macOS can't play this video backward. Use the left arrow to step back."; return }
+        player.rate = rate
+    }
+
+    /// Moves by whole frames, pausing first.
+    func step(_ frames: Int) {
+        guard let current = player.currentItem else { return }
+        player.pause()
+        current.step(byCount: frames)
+        playhead = now
+    }
+
+    /// I: the range starts at the frame on screen. An out point that would fall before it moves to the end of the video.
+    func markIn() {
+        guard let item = selected else { return }
+        let t = min(max(0, now), item.duration - Self.minLength)
+        if item.end < t + Self.minLength { item.end = item.duration }
+        item.start = max(0, t)
+        status = "In point at \(TimeFormat.string(item.start))"
+    }
+
+    /// O: the range ends after the frame on screen, so that frame is kept. An in point that would fall after it moves to the start.
+    func markOut() {
+        guard let item = selected else { return }
+        let t = min(item.duration, max(now + (item.fps > 0 ? 1 / item.fps : 0), Self.minLength))
+        if item.start > t - Self.minLength { item.start = 0 }
+        item.end = t
+        status = "Out point at \(TimeFormat.string(item.end))"
+    }
+}

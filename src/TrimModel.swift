@@ -30,6 +30,7 @@ final class TrimModel: ObservableObject {
     @Published var selectedID: UUID?
     @Published var playhead: Double = 0
     @Published var isPlaying = false
+    @Published var speed: Float = 0      // below zero plays backward
     @Published var busy = false
     @Published var progress: Double = 0
     @Published var status = "Open one or more videos to trim."
@@ -73,6 +74,7 @@ final class TrimModel: ObservableObject {
                 guard let self else { return }
                 self.playhead = t.seconds
                 self.isPlaying = self.player.rate != 0
+                if self.speed != self.player.rate { self.speed = self.player.rate }
             }
         }
     }
@@ -247,11 +249,17 @@ final class TrimModel: ObservableObject {
         guard let item = selected else { return }
         if player.rate != 0 { player.pause(); return }
         if playhead < item.start || playhead >= item.end - 0.05 { seek(item.start) }
-        if let b = boundaryObserver { player.removeTimeObserver(b) }
-        boundaryObserver = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: item.end, preferredTimescale: 600))], queue: .main) { [weak self] in
+        stopAtRangeEnd(item.end)
+        player.play()
+    }
+
+    /// Pauses playback when it reaches `end`; nil lets it run on.
+    func stopAtRangeEnd(_ end: Double?) {
+        if let b = boundaryObserver { player.removeTimeObserver(b); boundaryObserver = nil }
+        guard let end else { return }
+        boundaryObserver = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: end, preferredTimescale: 600))], queue: .main) { [weak self] in
             MainActor.assumeIsolated { self?.player.pause() }
         }
-        player.play()
     }
 
     // MARK: Save clip

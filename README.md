@@ -33,6 +33,8 @@ cloud service, nothing to install besides the app.
 
 **Trim & Prepare**
 - Trim with a player and in/out points, then **Save clip**. Rotate videos in quarter turns.
+- **Editing keys:** J plays backward, K pauses, L plays forward (press J or L again for 2×, 4×, 8×). I sets the start and
+  O the end at the frame on screen. ← and → move one frame, or ten with Shift. Space plays the range and M adds a marker.
 - **Combine** several videos (each trimmed) into one, in the order you set.
 - **Split at markers** into one file per section.
 - **Compress** to a target size, with Small (480p) / Good (720p) / Sharp (1080p) suggestions sized for the trim.

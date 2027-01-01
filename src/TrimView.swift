@@ -30,6 +30,7 @@ struct TrimView: View {
             return true
         }
         .overlay { if dropTargeted { RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 3) } }
+        .background(EditKeys(model: model, active: app.tab == 2))
         .onAppear { model.log = log; takePending() }
         .onChange(of: app.pendingTrim) { _, _ in takePending() }
     }
@@ -108,6 +109,7 @@ private struct ItemEditor: View {
             HStack(spacing: 14) {
                 Button(model.isPlaying ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
                 Text(TimeFormat.string(model.playhead)).monospacedDigit().foregroundStyle(.secondary)
+                if model.speed != 0 && model.speed != 1 { Text("\(Int(model.speed))×").monospacedDigit().foregroundStyle(.orange) }
                 Button { model.rotate(-1) } label: { Image(systemName: "rotate.left") }
                     .disabled(model.busy || item.duration == 0).help("Rotate 90° anticlockwise")
                 Button { model.rotate(1) } label: { Image(systemName: "rotate.right") }
@@ -122,6 +124,8 @@ private struct ItemEditor: View {
             HStack(alignment: .top, spacing: 24) {
                 TimeEditor(label: "Start", value: item.start, set: model.setStart)
                 TimeEditor(label: "End", value: item.end, set: model.setEnd)
+                Text("J back · K pause · L play\nJ or L again: faster, up to 8×\nI start · O end · M marker\n← → 1 frame · with Shift, 10 frames")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 Button("Add marker") { model.addMarker() }.keyboardShortcut("m", modifiers: []).disabled(item.duration == 0)
@@ -211,7 +215,7 @@ private struct TimeEditor: View {
             HStack {
                 Text(label).frame(width: 36, alignment: .leading)
                 TextField("", text: $text).frame(width: 90).monospacedDigit().focused($focused)
-                    .onSubmit { if let v = TimeFormat.parse(text) { set(v) }; text = TimeFormat.string(value) }
+                    .onSubmit { if let v = TimeFormat.parse(text) { set(v) }; text = TimeFormat.string(value); focused = false }
             }
             HStack(spacing: 4) {
                 ForEach([-1.0, -0.1, 0.1, 1.0], id: \.self) { step in
