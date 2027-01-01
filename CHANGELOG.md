@@ -5,7 +5,7 @@
 - Every AI app starts off, including ones connected before this version. Switching one off refuses its next request and stops only its jobs. The MCP switch still stops everything.
 - The Add button starts the setup, as Shane asked. Add to Claude makes a small Claude extension (.mcpb) and opens it in the Claude app to confirm; the others run the AI app's own add command. Apps that already have Video Boss show "already added".
 - Editing keys in Trim & Prepare: J/K/L (J or L again doubles the speed, up to 8×), I/O for the start and end, ←/→ for one frame and Shift+←/→ for ten. O keeps the frame on screen. J/K/L run through the whole video, not just the range. Keys go to a text box only while you're typing in it; clicking elsewhere or pressing Return gives them back.
-- Tested with `Scripts/key_checks.sh` (25 checks that press each key on a made-up 29.97 fps video). Not yet tried by Shane, or on a long or variable-frame-rate video.
+- Tested with `Scripts/key_checks.sh` (25 checks that press each key on a made-up 29.97 fps video). Confirmed by Shane: the editing keys work. Not checked separately: variable-frame-rate video.
 - Tested with `Scripts/mcp_checks.py`: jobs (263 checks; the count varies with polling), guards (77) and the new apps suite (60) pass. The Claude Code, Codex, Gemini, Antigravity and Grok buttons' code was run twice for each against a throwaway home folder and left one entry. The Claude extension's files start the helper.
 - Shane installed it in the Claude app with Add to Claude, and a Claude session there read Video Boss's status.
 - Not tested: the OpenCode command (not installed here; written from its docs), and a real request from the other AI apps through the new panel. Waiting for Shane's review.
