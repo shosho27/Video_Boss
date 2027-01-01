@@ -21,12 +21,15 @@ struct TranscriptView: View {
                 Text(model.source?.lastPathComponent ?? "No file chosen").lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(model.source == nil ? .secondary : .primary)
                 Spacer()
+                SharedVideosMenu(app: app, tab: 1) { app.sendToTranscript($0) }.disabled(model.busy)
                 Button("Choose file…") { model.chooseFile() }.disabled(model.busy)
             }
             HStack {
                 Picker("Accuracy", selection: $model.model) {
                     ForEach(SpeechModel.allCases) { Text($0.title + ($0.isInstalled ? "" : " (downloads on first use)")).tag($0) }
                 }.disabled(model.busy)
+                Button("Trim / Compress") { if let f = model.source { app.sendToTrim(f) } }
+                    .disabled(!(model.source.map(AppState.canTrim) ?? false)).help("Opens this video in Trim & Prepare")
                 Button("Transcribe") { model.start() }.keyboardShortcut(.defaultAction).disabled(model.busy || model.source == nil)
             }
             }.padding(4)

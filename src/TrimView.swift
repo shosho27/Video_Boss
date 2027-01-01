@@ -33,16 +33,24 @@ struct TrimView: View {
         .background(EditKeys(model: model, active: app.tab == 2))
         .onAppear { model.log = log; takePending() }
         .onChange(of: app.pendingTrim) { _, _ in takePending() }
+        .onChange(of: model.lastOutputs) { _, files in for f in files.reversed() { app.remember(f, in: \.clips) } }
     }
 
     private func takePending() {
-        if !app.pendingTrim.isEmpty { model.add(app.pendingTrim); app.pendingTrim = [] }
+        guard let last = app.pendingTrim.last else { return }
+        model.add(app.pendingTrim); app.pendingTrim = []
+        // Show the video that was sent, also when others were open or it was already in the queue.
+        if let item = model.items.first(where: { $0.url == last }), item.id != model.selectedID { model.select(item.id) }
     }
 
     private var queue: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Button(model.items.isEmpty ? "Open videos…" : "+ Add") { model.openVideos() }.disabled(model.busy)
+                Spacer()
+            }
+            HStack {
+                SharedVideosMenu(app: app, tab: 2) { app.sendToTrim($0) }.disabled(model.busy)
                 Spacer()
             }
             List(selection: Binding(get: { model.selectedID }, set: { model.select($0) })) {
@@ -101,6 +109,7 @@ private struct QueueRow: View {
 private struct ItemEditor: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
+    @EnvironmentObject var app: AppState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -138,6 +147,8 @@ private struct ItemEditor: View {
             HStack {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
                 Button("Cancel") { model.cancel() }.disabled(!model.busy)
+                Button("Transcribe") { model.player.pause(); app.sendToTranscript(item.url) }.disabled(item.duration == 0)
+                    .help("Opens the whole video in Transcript. For just a part, save the clip and pick it there under From another tab")
                 Spacer()
                 ShareButton(urls: model.lastOutputs)
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)

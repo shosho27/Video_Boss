@@ -20,8 +20,8 @@ struct DownloadView: View {
                 Button("Download") { model.start() }.keyboardShortcut(.defaultAction).disabled(model.isRunning)
                 Button("Cancel") { model.cancel() }.disabled(!model.isRunning)
                 Spacer()
-                Button("Trim / Compress") { if let f = model.savedFile { app.pendingTrim = [f]; app.tab = 2 } }.disabled(model.savedFile == nil)
-                Button("Transcribe") { app.pendingTranscript = model.savedFile; app.tab = 1 }.disabled(model.savedFile == nil)
+                Button("Trim / Compress") { if let f = model.savedFile { app.sendToTrim(f) } }.disabled(model.savedFile == nil)
+                Button("Transcribe") { if let f = model.savedFile { app.sendToTranscript(f) } }.disabled(model.savedFile == nil)
                 ShareButton(urls: model.savedFile.map { [$0] } ?? [])
                 Button("Show in Finder") { model.reveal() }.disabled(model.savedFile == nil)
                 Button("Folder") { model.openFolder() }
@@ -39,7 +39,7 @@ struct DownloadView: View {
             Text(model.status).foregroundStyle(.secondary).textSelection(.enabled)
         }
         .formStyle(.grouped).padding()
-        .onAppear { model.log = log }
+        .onAppear { model.log = log; model.onSaved = { [weak app = app] in app?.remember($0, in: \.downloads) } }
         .task { await app.refreshYtdlpVersion(log: log) }
     }
 }

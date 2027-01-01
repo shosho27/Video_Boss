@@ -41,6 +41,11 @@ cloud service, nothing to install besides the app.
 - **Export frames** as PNG or JPEG images, or save the frame under the playhead at full quality.
 - **Batch:** run Save clip, Compress or Export frames on every queued video, each with its own trim.
 
+**Between tabs**
+- A video you downloaded or have open can go straight to another tab: **Trim / Compress** and **Transcribe** send it
+  across, and **From another tab** in Transcript and Trim & Prepare lists this session's downloads, open videos and saved
+  clips. Transcribe in Trim & Prepare sends the whole video; for just a part, save the clip and pick that.
+
 **Always**
 - **Check for Updates** in the header updates the downloader engine (yt-dlp, checksum-verified) and installs new Video
   Boss versions from this repository's releases.

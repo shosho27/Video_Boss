@@ -28,9 +28,14 @@ enum AIConnect {
     /// True when the app's own settings already point at this copy of Video Boss. Only looks; changes nothing.
     static func isSetUp(_ id: String, helper: String) -> Bool {
         if id == "claude" { return isInClaudeApp }
-        let files = ["claude-code": [".claude.json"], "codex": [".codex/config.toml"], "gemini": [".gemini/settings.json"],
+        let files = ["codex": [".codex/config.toml"], "gemini": [".gemini/settings.json"],
                      "antigravity": [".gemini/config/mcp_config.json"], "grok": [".grok/config.toml"],
                      "opencode": [".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"]][id] ?? []
+        // Before Claude Code had its own row it was added as the Claude app; adding it again gives it its own switch.
+        if id == "claude-code" {
+            let text = (try? String(contentsOf: home.appendingPathComponent(".claude.json"), encoding: .utf8)) ?? ""
+            return text.contains(helper) && !text.contains("\"app=claude\"")
+        }
         return files.contains { (try? String(contentsOf: home.appendingPathComponent($0), encoding: .utf8))?.contains(helper) ?? false }
     }
     static var isInClaudeApp: Bool {

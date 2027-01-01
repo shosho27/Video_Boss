@@ -14,6 +14,8 @@ final class AppState: ObservableObject {
     @Published var tab = 0
     @Published var pendingTranscript: URL?
     @Published var pendingTrim: [URL] = []
+    @Published var downloads: [URL] = []   // saved this session, newest first
+    @Published var clips: [URL] = []       // made in Trim & Prepare this session
     @Published var update: AppRelease?
     @Published var updating = false
 

@@ -53,6 +53,7 @@ final class DownloadModel: ObservableObject {
     @Published var status = "Ready."
     @Published var isRunning = false
     @Published var savedFile: URL?
+    var onSaved: ((URL) -> Void)?
 
     private var process: Process?
     private var cancelled = false
@@ -199,6 +200,7 @@ final class DownloadModel: ObservableObject {
         if cancelled {
             status = "Cancelled."; log?.add(status)
         } else if code == 0, let f = savedFile {
+            onSaved?(f)
             progress = 1; status = prefix + "Saved \(f.lastPathComponent)"; log?.add("Saved \(f.path)")
         } else {
             let msg = stderr.split(separator: "\n").last.map(String.init) ?? "exit code \(code)"
