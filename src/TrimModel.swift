@@ -363,7 +363,8 @@ final class TrimModel: ObservableObject {
             let keep = item.fps > 0 && abs(f - item.fps) < 0.01
             let text = String(format: "%@: %d px long side at %@ fps, about %.1f Mbps video", t.name, t.longSide,
                               f == f.rounded() ? String(Int(f)) : String(format: "%.1f", f), c.videoBitrate(clipSeconds: clip) / 1e6)
-            return (t.longSide, keep ? nil : f, text, c.problem(clipSeconds: clip))
+            let problem = c.problem(clipSeconds: clip)
+            return (t.longSide, keep ? nil : f, problem ?? text, problem)
         }
         if compressAuto {
             var auto = c; auto.fps = nil

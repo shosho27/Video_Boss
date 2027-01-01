@@ -1,6 +1,7 @@
 #!/bin/bash
-# Checks the window off screen with made-up videos: key = the editing keys, share = passing videos between tabs.
-# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share ["dist/Video Boss.app"]
+# Checks the window off screen with made-up videos: key = the editing keys, share = passing videos between tabs,
+# progress = the render progress bar at the smallest window size.
+# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress ["dist/Video Boss.app"]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SUITE="$1"; APP="${2:-dist/Video Boss.app}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT

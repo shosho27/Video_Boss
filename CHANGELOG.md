@@ -7,6 +7,9 @@
 - Editing keys in Trim & Prepare: J/K/L (J or L again doubles the speed, up to 8×), I/O for the start and end, ←/→ for one frame and Shift+←/→ for ten. O keeps the frame on screen. J/K/L run through the whole video, not just the range. Keys go to a text box only while you're typing in it; clicking elsewhere or pressing Return gives them back.
 - Videos can be shared between tabs: Trim / Compress in Transcript, Transcribe in Trim & Prepare, and a From another tab menu in both, listing this session's downloads, open videos and saved clips. A video sent to Trim & Prepare is now the one shown, and keeps its trim if it was already there.
 - The Claude Code row offers Add to Claude Code again when it was added under the Claude app's switch, so it gets its own.
+- The progress bar, percentage and Cancel for every render in Trim & Prepare are now in the Compress MP4 box, where Shane asked for them, and the status line is under Save clip.
+- Fixed: compressing was limited to 500 MB, so no recommended size could be used on a long game. The limit is now 50,000 MB, and when a size can't be used the red text says why. The Android app keeps 500 MB.
+- Tested with `Scripts/ui_checks.sh progress` (the bar at the smallest window size, and the sizes for a two-hour 1080p clip). A real two-hour compress was not run. Not yet seen by Shane.
 - Tested with `Scripts/ui_checks.sh share` (11 checks). Confirmed by Shane: sharing between tabs works.
 - Tested with `Scripts/ui_checks.sh key` (25 checks that press each key on a made-up 29.97 fps video). Confirmed by Shane: the editing keys work. Not checked separately: variable-frame-rate video.
 - Tested with `Scripts/mcp_checks.py`: jobs (263 checks; the count varies with polling), guards (77) and the new apps suite (60) pass. The Claude Code, Codex, Gemini, Antigravity and Grok buttons' code was run twice for each against a throwaway home folder and left one entry. The Claude extension's files start the helper.

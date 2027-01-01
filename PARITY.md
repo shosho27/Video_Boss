@@ -21,7 +21,7 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 
 ## Mac still needs (exists on Android)
 - [x] Transcript from a link's captions — confirmed on Mac 2026-12-12
-- [x] Compress MP4 to a size target — confirmed on Mac 2026-12-12
+- [x] Compress MP4 to a size target — confirmed on Mac 2026-12-12 (Mac 0.19.0 allows up to 50,000 MB; Android still stops at 500 MB)
 - [x] Frames: Mac exports PNG/JPEG images (with Full quality) instead of PDF — Shane's choice, confirmed 2026-12-12. Decide whether Android switches too.
 - [x] Batch: Save clip / Compress / Export frames on every queued video — confirmed on Mac 2026-12-12
 - [x] In-app yt-dlp update, one-click Check for Updates, app self-update via GitHub releases — confirmed on Mac 2026-12-12 (self-update install tested 2026-12-12 after the repo went public)

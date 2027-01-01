@@ -146,17 +146,15 @@ private struct ItemEditor: View {
             }
             HStack {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
-                Button("Cancel") { model.cancel() }.disabled(!model.busy)
                 Button("Transcribe") { model.player.pause(); app.sendToTranscript(item.url) }.disabled(item.duration == 0)
                     .help("Opens the whole video in Transcript. For just a part, save the clip and pick it there under From another tab")
                 Spacer()
                 ShareButton(urls: model.lastOutputs)
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
             }
+            Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             CompressPanel(item: item, model: model)
             FramesPanel(item: item, model: model)
-            if model.busy { ProgressView(value: model.progress) }
-            Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }.padding(10)
     }
 }
@@ -272,6 +270,13 @@ private struct CompressPanel: View {
                     Toggle("Audio (mono)", isOn: $model.compressAudio)
                     Spacer()
                     Button(model.batchMode && model.items.count >= 2 ? "Compress all (\(model.items.count))" : "Compress MP4") { model.compress() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
+                }
+                if model.busy {   // every render shows here: clips, splits, combines, compressing and frames
+                    HStack(spacing: 10) {
+                        ProgressView(value: model.progress)
+                        Text("\(Int(model.progress * 100))%").monospacedDigit().frame(width: 44, alignment: .trailing)
+                        Button("Cancel") { model.cancel() }
+                    }
                 }
                 if !model.compressAuto {
                     HStack(spacing: 10) {

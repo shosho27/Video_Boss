@@ -8,6 +8,7 @@ struct CompressSettings {
     var includeAudio = true         // mono AAC 64 kbps when on
 
     static let defaultTargetMB = 9.5
+    static let maxTargetMB = 50_000.0   // a three-hour game at 1080p needs about 7,000
     static let audioBPS = 64_000.0
     static let minVideoBPS = 100_000.0
     static let sizeHeadroom = 0.92
@@ -20,7 +21,7 @@ struct CompressSettings {
     }
 
     func problem(clipSeconds: Double) -> String? {
-        if !targetMB.isFinite || targetMB < 0.5 || targetMB > 500 { return "Target size must be between 0.5 and 500 MB" }
+        if !targetMB.isFinite || targetMB < 0.5 || targetMB > Self.maxTargetMB { return "Target size must be between 0.5 and 50,000 MB" }
         if maxSide < 240 || maxSide > 4096 { return "Longest side must be between 240 and 4096 px" }
         if let f = fps, !f.isFinite || f < 1 || f > 60 { return "Frame rate must be between 1 and 60, or blank to keep it" }
         if clipSeconds < 0.5 { return "The clip would be shorter than half a second" }
