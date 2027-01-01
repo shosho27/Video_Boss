@@ -7,7 +7,7 @@
 - Editing keys in Trim & Prepare: J/K/L (J or L again doubles the speed, up to 8×), I/O for the start and end, ←/→ for one frame and Shift+←/→ for ten. O keeps the frame on screen. J/K/L run through the whole video, not just the range. Keys go to a text box only while you're typing in it; clicking elsewhere or pressing Return gives them back.
 - Videos can be shared between tabs: Trim / Compress in Transcript, Transcribe in Trim & Prepare, and a From another tab menu in both, listing this session's downloads, open videos and saved clips. A video sent to Trim & Prepare is now the one shown, and keeps its trim if it was already there.
 - The Claude Code row offers Add to Claude Code again when it was added under the Claude app's switch, so it gets its own.
-- Tested with `Scripts/ui_checks.sh share` (11 checks). Sharing is not yet tried by Shane.
+- Tested with `Scripts/ui_checks.sh share` (11 checks). Confirmed by Shane: sharing between tabs works.
 - Tested with `Scripts/ui_checks.sh key` (25 checks that press each key on a made-up 29.97 fps video). Confirmed by Shane: the editing keys work. Not checked separately: variable-frame-rate video.
 - Tested with `Scripts/mcp_checks.py`: jobs (263 checks; the count varies with polling), guards (77) and the new apps suite (60) pass. The Claude Code, Codex, Gemini, Antigravity and Grok buttons' code was run twice for each against a throwaway home folder and left one entry. The Claude extension's files start the helper.
 - Shane installed it in the Claude app with Add to Claude, and a Claude session there read Video Boss's status.
