@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.19.0 - 2027-01-01 (not released)
+## 0.19.0 - 2027-01-01
 - New AI assistant panel, modelled on Plan It Coach It's: a switch, an Add button, setup steps and a status line (with last use) for the Claude app, Claude Code (Terminal), ChatGPT (Codex), Gemini CLI, Antigravity, Grok, OpenCode and other apps.
 - Every AI app starts off, including ones connected before this version. Switching one off refuses its next request and stops only its jobs. The MCP switch still stops everything.
 - The Add button starts the setup, as Shane asked. Add to Claude makes a small Claude extension (.mcpb) and opens it in the Claude app to confirm; the others run the AI app's own add command. Apps that already have Video Boss show "already added".
