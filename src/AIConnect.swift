@@ -15,7 +15,7 @@ enum AIConnect {
     static func arguments(_ id: String, helper: String) -> (program: String, words: [String])? {
         let tag = "app=\(id)"
         switch id {
-        case "claude": return ("claude", ["mcp", "add", "--scope", "user", name, "--", helper, tag])
+        case "claude-code": return ("claude", ["mcp", "add", "--scope", "user", name, "--", helper, tag])
         case "codex": return ("codex", ["mcp", "add", name, "--", helper, tag])
         case "gemini": return ("gemini", ["mcp", "add", "--scope", "user", name, helper, tag])
         case "antigravity": return ("agy", ["mcp", "add", name, helper, tag])
@@ -27,7 +27,8 @@ enum AIConnect {
 
     /// True when the app's own settings already point at this copy of Video Boss. Only looks; changes nothing.
     static func isSetUp(_ id: String, helper: String) -> Bool {
-        let files = ["claude": [".claude.json"], "codex": [".codex/config.toml"], "gemini": [".gemini/settings.json"],
+        if id == "claude" { return isInClaudeApp }
+        let files = ["claude-code": [".claude.json"], "codex": [".codex/config.toml"], "gemini": [".gemini/settings.json"],
                      "antigravity": [".gemini/config/mcp_config.json"], "grok": [".grok/config.toml"],
                      "opencode": [".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"]][id] ?? []
         return files.contains { (try? String(contentsOf: home.appendingPathComponent($0), encoding: .utf8))?.contains(helper) ?? false }
@@ -45,8 +46,8 @@ enum AIConnect {
         guard let tool = folders.map({ $0 + "/" + program }).first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw VBError(message: "Couldn't find the \(program) command on this Mac. Install it first, or copy the command below and run it where \(program) works.")
         }
-        // Claude refuses a name it already has, so an older Video Boss entry is taken out first. The others replace it themselves.
-        if id == "claude" { _ = try? run(tool, ["mcp", "remove", "--scope", "user", name], environment) }
+        // Claude Code refuses a name it already has, so an older Video Boss entry is taken out first. The others replace it themselves.
+        if id == "claude-code" { _ = try? run(tool, ["mcp", "remove", "--scope", "user", name], environment) }
         let result = try run(tool, words, environment)
         guard result.code == 0 else {
             let why = result.text.split(separator: "\n").last.map(String.init) ?? "it stopped with code \(result.code)"

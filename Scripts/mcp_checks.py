@@ -92,7 +92,7 @@ class Agent:
 def jobs():
     a = clip("One.mp4", speech="The quick brown fox jumps over the lazy dog."); b = clip("Two.mp4", 4, "640x360"); big = clip("Big.mp4", 90, "1280x720")
     before = {p: p.read_bytes() for p in MEDIA.iterdir()}
-    switches(claude=True, codex=True)
+    switches(**{"claude-code": True, "codex": True})
     launch(); c, d = Agent("claude-code"), Agent("codex-mcp-client"); c.ready()
     ids = {"export": c.ok("export", segments=[{"path": a, "start": 0, "end": 1}, {"path": b, "start": 1, "end": 2.5}]),
            "split": d.ok("split", path=a, at=[2, 4]), "frames": c.ok("frames", path=b, per_second=1, format="JPEG"),
@@ -102,7 +102,7 @@ def jobs():
         def log_message(self, *_): pass
     web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(MEDIA))); threading.Thread(target=web.serve_forever, daemon=True).start()
     ids["download"] = d.ok("download", url="http://127.0.0.1:%d/Two.mp4" % web.server_port, name="Fetched")
-    s = c.ok("status"); check("both agents and their jobs shown", s["connected"] == ["Claude", "Codex"] and len(s["active_jobs"]) >= 4, s)
+    s = c.ok("status"); check("both agents and their jobs shown", s["connected"] == ["Claude Code", "Codex"] and len(s["active_jobs"]) >= 4, s)
     r = {k: c.wait(v["job_id"]) for k, v in ids.items()}
     check("two ranges joined", abs(probe(r["export"]["outputs"][0])[0] - 2.5) < 0.2)
     check("split parts", [round(probe(p)[0]) for p in r["split"]["outputs"]] == [2, 2, 2], r["split"])
@@ -126,7 +126,7 @@ def jobs():
 
 
 def guards():
-    switches(claude=True, grok=True)
+    switches(**{"claude-code": True, "grok": True})
     a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
     check("no tool turns the switch on", len(names) == 16 and not [n for n in names if re.search("enable|switch|setting", n)], names)
@@ -157,21 +157,24 @@ def guards():
         "#include <unistd.h>\n#include <sys/wait.h>\nint main(int c,char**v){if(!fork()){execv(v[1],v+1);_exit(1);}int s;wait(&s);return 0;}")
     p = subprocess.Popen([str(wrap), str(HELPER)], env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "mcp"}}}) + "\n"); p.stdin.flush(); p.stdout.readline(); time.sleep(1.6)
-    check("agent named behind a wrapper", c.ok("status")["connected"] == ["Claude", "Codex", "Grok"], c.ok("status")["connected"])
-    p.stdin.close(); p.wait(); time.sleep(1.6); check("a departed agent is dropped", c.ok("status")["connected"] == ["Claude", "Grok"])
+    check("agent named behind a wrapper", c.ok("status")["connected"] == ["Claude Code", "Codex", "Grok"], c.ok("status")["connected"])
+    p.stdin.close(); p.wait(); time.sleep(1.6); check("a departed agent is dropped", c.ok("status")["connected"] == ["Claude Code", "Grok"])
 
 
 def apps():
     big = clip("Big.mp4", 90, "1280x720"); launch()
     c, g, o = Agent("mcp", "app=claude"), Agent("claude-lookalike", "app=gemini"), Agent("My Editor", "app=other")
-    s = c.ready(); check("every app starts off", s["app_switch"] == "off" and s["app"] == "Claude" and "clips" not in s, s)
+    s = c.ready(); check("every app starts off", s["app_switch"] == "off" and s["app"] == "Claude app" and "clips" not in s, s)
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
     for n in names:
-        if n != "status": check(n + " says its app is off", "Claude is switched off" in c.refused(n))
+        if n != "status": check(n + " says its app is off", "Claude app is switched off" in c.refused(n))
     saved = lambda: json.loads((ROOT / "mcp/apps.json").read_text())
     check("a refused app isn't marked as used", not (ROOT / "mcp/apps.json").exists())
     switches(claude=True); s = c.ok("status"); check("one switch lets one app in", s["app_switch"] == "on" and s["connected"] == ["Claude", "Gemini", "My Editor"], s)
     check("the others stay out", "Gemini CLI is switched off" in g.refused("jobs") and "Other apps is switched off" in o.refused("jobs"))
+    t, u = Agent("claude-code", "app=claude-code"), Agent("claude-code")
+    check("Claude Code has its own switch", all("Claude Code (Terminal) is switched off" in x.refused("jobs") for x in (t, u)))
+    switches(**{"claude": False, "claude-code": True}); t.ok("jobs"); u.ok("jobs"); check("and the Claude app's is separate", "Claude app is switched off" in c.refused("jobs")); switches(claude=True)
     check("last use kept", "lastUsed" in saved()["claude"] and "gemini" not in saved(), saved())
     switches(gemini=True, other=True); o.ok("jobs"); mine = c.ok("compress", path=big, target_mb=8)["job_id"]; theirs = g.ok("export", segments=[{"path": big, "end": 2}])["job_id"]
     switches(claude=False); check("off takes effect at once", "switched off" in c.refused("job", job_id=mine))

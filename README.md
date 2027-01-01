@@ -47,13 +47,13 @@ cloud service, nothing to install besides the app.
 ## Control Video Boss with AI (MCP)
 
 Video Boss includes a local Model Context Protocol (MCP) server for AI apps that run on your Mac. Open Video Boss and
-click **AI assistant…** at the top of the window. Claude, ChatGPT (Codex), Gemini CLI, Antigravity, Grok, OpenCode and
+click **AI assistant…** at the top of the window. The Claude app, Claude Code (Terminal), ChatGPT (Codex), Gemini CLI, Antigravity, Grok, OpenCode and
 "Other apps" each have:
 
 - **a switch.** Every app starts **off** and no MCP tool can turn one on. Switching one off takes effect at its next
   request and stops its jobs; the others carry on. The **MCP** switch in the main window stops every app at once.
 - **an Add button** that starts the setup. **Add to Claude** opens the Claude app with Video Boss filled in, and you
-  click Install there. The other buttons (and **Add to Claude Code**) add Video Boss with that app's own `mcp add`
+  click Install there. The other buttons add Video Boss with that app's own `mcp add`
   command; then reopen the app. "Other apps" has settings to copy instead. **Steps** shows what to do and the command.
 - **a status line:** switched off, not added yet, added, connected, and when it last used Video Boss.
 
@@ -70,7 +70,7 @@ Transcript wording is returned only when an agent calls `read_transcript`; it th
 To add it to Claude Code yourself:
 
 ```sh
-claude mcp add --scope user videoboss -- '/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP' app=claude
+claude mcp add --scope user videoboss -- '/Applications/Video Boss.app/Contents/Helpers/VideoBossMCP' app=claude-code
 ```
 
 If you move Video Boss, set up each AI app again. Checks (made-up media, temporary folders; the three suites can run at the same time):

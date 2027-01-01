@@ -5,7 +5,8 @@ import Foundation
 struct AIApp: Identifiable {
     let id: String, name: String, label: String, words: [String]
     static let all = [
-        AIApp(id: "claude", name: "Claude", label: "Claude", words: ["claude"]),
+        AIApp(id: "claude", name: "Claude", label: "Claude app", words: ["claude"]),
+        AIApp(id: "claude-code", name: "Claude Code", label: "Claude Code (Terminal)", words: ["claude-code", "claude code"]),
         AIApp(id: "codex", name: "Codex", label: "ChatGPT (Codex)", words: ["codex", "chatgpt"]),
         AIApp(id: "gemini", name: "Gemini", label: "Gemini CLI", words: ["gemini"]),
         AIApp(id: "antigravity", name: "Antigravity", label: "Antigravity (AGY)", words: ["antigravity"]),
@@ -15,7 +16,7 @@ struct AIApp: Identifiable {
     ]
     static func named(_ name: String) -> AIApp? {
         let low = name.lowercased()
-        return low == "agy" ? all.first { $0.id == "antigravity" } : all.first { $0.words.contains { low.contains($0) } }
+        return low == "agy" ? all.first { $0.id == "antigravity" } : all.last { $0.words.contains { low.contains($0) } }   // last, so "claude-code" isn't taken for "claude"
     }
 }
 

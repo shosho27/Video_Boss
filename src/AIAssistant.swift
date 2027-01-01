@@ -34,14 +34,17 @@ enum AISetup {
     static let ask = "Ask it: “Check the status of Video Boss.” This row then shows it as connected."
     static func steps(_ app: AIApp) -> [String] {
         switch app.id {
-        case "claude" where AIConnect.claudeApp != nil:
-            return ["Click Add to Claude. The Claude app opens with Video Boss filled in.", "Click Install in Claude and confirm.", "Start a new chat. " + ask]
+        case "claude":
+            return ["Click Add to Claude. The Claude app opens with Video Boss filled in.", "Click Install in Claude and confirm.", "Start a new chat or a new Code session in the Claude app. " + ask]
         case "other":
             return ["Click Copy settings and paste them into the app's MCP settings. Any AI app on this Mac that runs local (stdio) MCP servers will do. If it already lists servers, add only the videoboss part.",
                     "Quit and reopen the app. " + ask]
         default:
-            return ["Click Add to \(app.name). Video Boss adds itself to \(app.label)'s settings.", "Quit and reopen \(app.label). " + ask]
+            return ["Click Add to \(app.name). Video Boss adds itself to \(app.label)'s settings.", restart(app) + " " + ask]
         }
+    }
+    static func restart(_ app: AIApp) -> String {
+        app.id == "claude-code" ? "Start a new claude session in Terminal." : "Quit and reopen \(app.label)."
     }
 }
 
@@ -125,13 +128,6 @@ struct AIAssistantView: View {
             ForEach(Array(AISetup.steps(app).enumerated()), id: \.offset) { i, step in
                 Text("\(i + 1). \(step)").fixedSize(horizontal: false, vertical: true)
             }
-            if app.id == "claude", AIConnect.claudeApp != nil {
-                HStack {
-                    Text("Using Claude Code too?")
-                    Button(working == "claude code" ? "Adding…" : "Add to Claude Code") { addByCommand(app, key: "claude code", label: "Claude Code") }
-                        .disabled(working != nil || AISetup.temporary)
-                }
-            }
             if let command = AISetup.command(app) {
                 Text("Or do it yourself in Terminal:").font(.callout).foregroundStyle(.secondary)
                 HStack(alignment: .top) {
@@ -153,10 +149,7 @@ struct AIAssistantView: View {
         let helper = AISetup.helper
         Task {
             setUp = await Task.detached {
-                var found = Set(AIApp.all.map(\.id).filter { AIConnect.isSetUp($0, helper: helper) })
-                // Claude's row is about its app when that is installed; Claude Code has its own button.
-                if AIConnect.claudeApp != nil { if AIConnect.isInClaudeApp { found.insert("claude") } else { found.remove("claude") } }
-                return found
+                Set(AIApp.all.map(\.id).filter { AIConnect.isSetUp($0, helper: helper) })
             }.value
         }
     }
@@ -164,7 +157,10 @@ struct AIAssistantView: View {
     private func start(_ app: AIApp) {
         if !(enabled && bridge.isOn(app.id)) { turn(app, true) }
         open = app.id
-        guard app.id == "claude", let claude = AIConnect.claudeApp else { addByCommand(app, key: app.id, label: app.label); return }
+        guard app.id == "claude" else { addByCommand(app); return }
+        guard let claude = AIConnect.claudeApp else {
+            finish(app.id, "The Claude app isn't on this Mac. Install it first, or use Claude Code (Terminal).", good: false); return
+        }
         do {
             let file = try AIConnect.makeExtension(helper: AISetup.helper, version: AppInfo.version, in: MCPTransport.directory)
             working = app.id
@@ -176,16 +172,15 @@ struct AIAssistantView: View {
             }
         } catch { finish(app.id, error.localizedDescription, good: false) }
     }
-    private func addByCommand(_ app: AIApp, key: String, label: String) {
-        if !(enabled && bridge.isOn(app.id)) { turn(app, true) }
-        working = key
+    private func addByCommand(_ app: AIApp) {
+        working = app.id
         let helper = AISetup.helper
         Task {
             let problem = await Task.detached { () -> String? in
                 do { try AIConnect.add(app.id, helper: helper); return nil } catch { return error.localizedDescription }
             }.value
             working = nil
-            finish(app.id, problem ?? "Added. Quit and reopen \(label), then ask it: “Check the status of Video Boss.”", good: problem == nil)
+            finish(app.id, problem ?? "Added. " + AISetup.restart(app) + " " + AISetup.ask, good: problem == nil)
             look()
         }
     }
