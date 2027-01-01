@@ -48,7 +48,9 @@ struct TrimView: View {
             HStack {
                 Button(model.items.isEmpty ? "Open videos…" : "+ Add") { model.openVideos() }.disabled(model.busy)
                 Spacer()
+                ProjectMenu(model: model)
             }
+            if let p = model.projectURL { Text(p.deletingPathExtension().lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(p.path) }
             HStack {
                 SharedVideosMenu(app: app, tab: 2) { app.sendToTrim($0) }.disabled(model.busy)
                 Spacer()
@@ -140,17 +142,16 @@ private struct ItemEditor: View {
     }
 
     private func resizeHandle(in space: Double) -> some View {
-        Capsule().fill(Color.secondary.opacity(heightAtDragStart == nil ? 0.5 : 0.9)).frame(width: 56, height: 5)
-            .frame(maxWidth: .infinity).frame(height: Self.handleHeight).contentShape(Rectangle())
-            .onHover { $0 ? NSCursor.resizeUpDown.push() : NSCursor.pop() }
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { d in
-                    let from = heightAtDragStart ?? videoHeight(in: space)
-                    heightAtDragStart = from
-                    chosenHeight = min(max(Self.smallest, from + d.translation.height), max(Self.smallest, space - 20 - Self.handleHeight))
-                }
-                .onEnded { _ in heightAtDragStart = nil })
-            .simultaneousGesture(TapGesture(count: 2).onEnded { chosenHeight = 0 })
+        ResizeHandle(
+            began: { heightAtDragStart = videoHeight(in: space) },
+            moved: { dy in
+                let from = heightAtDragStart ?? videoHeight(in: space)
+                chosenHeight = min(max(Self.smallest, from + dy), max(Self.smallest, space - 20 - Self.handleHeight))
+            },
+            ended: { heightAtDragStart = nil },
+            reset: { chosenHeight = 0 })
+            .frame(height: Self.handleHeight)
+            .overlay { Capsule().fill(Color.secondary.opacity(heightAtDragStart == nil ? 0.5 : 0.9)).frame(width: 56, height: 5).allowsHitTesting(false) }
             .help("Drag to make the video bigger or smaller. Double-click to fit it to the window")
     }
 
@@ -179,17 +180,17 @@ private struct ItemEditor: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button("Add marker (M)") { model.addMarker() }.disabled(item.duration == 0)
+                Button("Add marker (M)") { model.addMarker() }.fixedSize().disabled(item.duration == 0)
                 Menu("Find scenes") {
                     ForEach(SceneSensitivity.allCases) { s in Button(s.label) { model.findScenes(s) } }
                 } primaryAction: { model.findScenes(.normal) }
                     .fixedSize().disabled(model.busy || item.duration == 0)
                     .help("Puts a marker at every cut in the trimmed range. Click the arrow for fewer or more")
-                Text(item.markers.isEmpty ? "No markers" : "\(item.markers.count) marker\(item.markers.count == 1 ? "" : "s") · \(model.splitCount(item)) parts")
-                    .foregroundStyle(.secondary)
+                Text(item.markers.isEmpty ? "No markers" : "\(model.splitCount(item)) part\(model.splitCount(item) == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary).lineLimit(1)
                 if !item.markers.isEmpty { Button("Clear") { model.clearMarkers() }.controlSize(.small) }
                 Spacer()
-                Button("Split at markers") { model.splitAtMarkers() }.disabled(model.busy || model.splitCount(item) < 2)
+                Button("Split at markers") { model.splitAtMarkers() }.fixedSize().disabled(model.busy || model.splitCount(item) < 2)
             }
             if !item.markers.isEmpty { MarkerList(item: item, model: model) }
             HStack {
@@ -205,6 +206,26 @@ private struct ItemEditor: View {
             CompressPanel(item: item, model: model).id("compress")
             FramesPanel(item: item, model: model)
         }
+    }
+}
+
+/// Plain mouse handling, so the drag keeps working while the handle itself moves with the video.
+private struct ResizeHandle: NSViewRepresentable {
+    let began: () -> Void, moved: (Double) -> Void, ended: () -> Void, reset: () -> Void
+    func makeNSView(context: Context) -> Grip { let v = Grip(); v.owner = self; return v }
+    func updateNSView(_ v: Grip, context: Context) { v.owner = self }
+
+    final class Grip: NSView {
+        var owner: ResizeHandle?
+        private var startY = 0.0
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { owner?.reset(); return }
+            startY = event.locationInWindow.y; owner?.began()
+        }
+        override func mouseDragged(with event: NSEvent) { if event.clickCount < 2 { owner?.moved(startY - event.locationInWindow.y) } }
+        override func mouseUp(with event: NSEvent) { owner?.ended() }
     }
 }
 

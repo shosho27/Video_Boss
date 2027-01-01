@@ -70,11 +70,20 @@ final class AppState: ObservableObject {
 
 @main
 struct VideoBossApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var log = SessionLog()
     @StateObject private var app = AppState()
     var body: some Scene {
         WindowGroup("Video Boss") {
             ContentView().environmentObject(log).environmentObject(app).frame(minWidth: 820, minHeight: 640)
+                .onAppear { delegate.trim = app.trim }
+        }
+        .commands {
+            CommandGroup(before: .saveItem) {
+                Button("Open Project…") { app.tab = 2; app.trim.chooseProject() }.keyboardShortcut("o")
+                Button("Save Project") { app.tab = 2; app.trim.saveProject() }.keyboardShortcut("s")
+                Button("Save Project As…") { app.tab = 2; app.trim.saveProject(asNew: true) }.keyboardShortcut("s", modifiers: [.command, .shift])
+            }
         }
     }
 }

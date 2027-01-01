@@ -15,6 +15,8 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var markerInfo: [Double: MarkerInfo] = [:]   // color and note, for markers that have either
     var sceneMarkers: Set<Double> = []   // the markers Find scenes added
     var sceneScan: SceneScan?
+    var savedRange: (start: Double, end: Double)?   // from a project, applied once the video has loaded
+    var savedBookmark: Data?
     @Published var width = 0
     @Published var height = 0
     @Published var fps = 0.0
@@ -32,6 +34,8 @@ final class TrimItem: ObservableObject, Identifiable {
 final class TrimModel: ObservableObject {
     @Published var items: [TrimItem] = []
     @Published var selectedID: UUID?
+    @Published var projectURL: URL?
+    var savedEdits: [ProjectFile.Video] = []
     @Published var playhead: Double = 0
     @Published var isPlaying = false
     @Published var speed: Float = 0      // below zero plays backward
@@ -64,7 +68,7 @@ final class TrimModel: ObservableObject {
     private var exportSession: AVAssetExportSession?
     private var cancelled = false
 
-    static let minLength = 0.1
+    static let minLength = TrimModelLimits.minLength
 
     /// Agents' jobs use their own model, which saves to its own folder and leaves the window's settings alone.
     private let transient: Bool
@@ -125,12 +129,13 @@ final class TrimModel: ObservableObject {
             item.duration = source.duration; item.width = source.width; item.height = source.height
             item.fps = source.fps; item.videoBPS = source.videoBPS; item.thumbnails = source.thumbnails
             item.start = segment.start; item.end = segment.end; item.turns = segment.turns
+            item.setMarkers(segment.markers)
             replacement.append(item)
         }
         try Task.checkCancellation()
         guard !busy else { throw VBError(message: "An export is running.") }
         guard unchanged() else { throw VBError(message: "The window's queue changed while the videos loaded, so nothing was replaced. Read status again.") }
-        items = replacement
+        items = replacement; projectURL = nil   // an agent's timeline never saves over the open project
         select(replacement.first?.id)
         status = "Timeline: \(replacement.count) clips"
         if transient { return }
@@ -160,14 +165,16 @@ final class TrimModel: ObservableObject {
         }
     }
 
-    private func load(_ item: TrimItem, includeThumbnails: Bool = true) async {
+    func load(_ item: TrimItem, includeThumbnails: Bool = true) async {
         let asset = AVURLAsset(url: item.url)
         do {
             let d = try await asset.load(.duration).seconds
             guard d.isFinite, d > 0 else { throw VBError(message: "Video has no duration.") }
             let tracks = try await asset.loadTracks(withMediaType: .video)
             guard !tracks.isEmpty else { throw VBError(message: "No video track macOS can read.") }
-            item.duration = d; item.start = 0; item.end = d
+            item.duration = d
+            let end = min(d, item.savedRange?.end ?? d), start = max(0, item.savedRange?.start ?? 0)
+            (item.start, item.end) = end - start >= Self.minLength ? (start, end) : (0, d)
             let (natural, transform, rate, bps) = try await tracks[0].load(.naturalSize, .preferredTransform, .nominalFrameRate, .estimatedDataRate)
             let oriented = CGRect(origin: .zero, size: natural).applying(transform)
             item.width = Int(abs(oriented.width).rounded()); item.height = Int(abs(oriented.height).rounded()); item.fps = Double(rate); item.videoBPS = Double(bps)
@@ -180,7 +187,7 @@ final class TrimModel: ObservableObject {
         }
     }
 
-    private func loadThumbnails(_ item: TrimItem) async {
+    func loadThumbnails(_ item: TrimItem) async {
         let asset = AVURLAsset(url: item.url)
         let d = item.duration
         let gen = AVAssetImageGenerator(asset: asset)
@@ -286,7 +293,7 @@ final class TrimModel: ObservableObject {
         let dir = folder(for: item.url)
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " clip", in: dir) + ".mp4")
         log?.add("Save clip \(TimeFormat.string(item.start))–\(TimeFormat.string(item.end)) of \(item.name)")
-        let range = Self.timeRange(item.start, item.end), source = item.url, turns = item.turns
+        let range = Self.timeRange(item.start, item.end), source = item.url, turns = item.turns, chapters = chapters([item])
         return { [weak self] in
             guard let session = AVAssetExportSession(asset: AVURLAsset(url: source), presetName: AVAssetExportPresetHighestQuality) else {
                 throw VBError(message: "This video can't be exported by macOS.")
@@ -294,6 +301,7 @@ final class TrimModel: ObservableObject {
             session.timeRange = range
             if turns != 0 { session.videoComposition = try await Rotation.videoComposition(for: session.asset, turns: turns) }
             try await self?.export(session, to: out, part: 0, of: 1)
+            await self?.addChapters(chapters, to: out)
             return [out]
         }
     }
@@ -305,7 +313,7 @@ final class TrimModel: ObservableObject {
             status = "Wait for every video to load, or remove the ones that can't open."; return
         }
         player.pause()
-        let segments = items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns) }
+        let segments = items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns) }, chapters = chapters(items)
         let first = items[0].url
         let dir = folder(for: first)
         let out = dir.appendingPathComponent(DownloadName.unique(first.deletingPathExtension().lastPathComponent + " combined", in: dir) + ".mp4")
@@ -317,6 +325,7 @@ final class TrimModel: ObservableObject {
             }
             session.videoComposition = vc
             try await self?.export(session, to: out, part: 0, of: 1)
+            await self?.addChapters(chapters, to: out)
             return [out]
         }
     }
@@ -411,10 +420,11 @@ final class TrimModel: ObservableObject {
         let args = CompressCommand.arguments(input: item.url, output: out, start: item.start, clipSeconds: clip,
                                              maxSide: summary.side, fps: summary.fps,
                                              bitrate: settings.videoBitrate(clipSeconds: clip), includeAudio: settings.includeAudio, turns: item.turns)
-        let target = settings.targetMB
+        let target = settings.targetMB, chapters = chapters([item])
         log?.add("Compress \(item.name) to \(String(format: "%.1f", target)) MB: \(summary.text)")
         return { [weak self] in
             try await self?.runFFmpeg(ffmpegPath, args, clipSeconds: clip, output: out)
+            await self?.addChapters(chapters, to: out)
             let bytes = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? 0
             self?.log?.add(String(format: "Compressed size %.2f MB (target %.1f MB)", Double(bytes) / 1_048_576, target))
             return [out]
@@ -582,9 +592,11 @@ final class TrimModel: ObservableObject {
 
     private var work: Task<Void, Never>?
 
-    /// In microseconds: coarser steps can land just before a frame and let one from the previous scene into the clip.
+    /// The start lands a hair after the frame it names, so no frame from the previous scene gets in. The end never rounds up:
+    /// reaching even a microsecond past the video's own end can make macOS stall a rotated export.
     static func timeRange(_ a: Double, _ b: Double) -> CMTimeRange {
-        CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 1_000_000), end: CMTime(seconds: b, preferredTimescale: 1_000_000))
+        CMTimeRange(start: a <= 0 ? .zero : CMTime(value: Int64((a * 1_000_000).rounded()) + 2, timescale: 1_000_000),
+                    end: CMTime(value: Int64((b * 1_000_000).rounded(.down)), timescale: 1_000_000))
     }
 
     /// Progress from the running step, mapped into this item's share of a batch.

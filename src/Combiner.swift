@@ -7,6 +7,7 @@ struct Segment: Sendable {
     let start: Double
     let end: Double
     var turns = 0   // extra clockwise quarter turns
+    var markers: [ProjectFile.Marker] = []
 }
 
 enum Combiner {

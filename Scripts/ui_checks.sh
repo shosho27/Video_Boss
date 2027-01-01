@@ -2,8 +2,10 @@
 # Checks the window off screen with made-up videos: key = the editing keys, share = passing videos between tabs,
 # progress = the render progress bar at the smallest window size, preset = what Small, Good, Sharp and Save clip really render,
 # scene = Find scenes and splitting at the cuts it finds,
-# size = dragging the video bigger and smaller, marker = marker colors and notes.
-# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker ["dist/Video Boss.app"]
+# size = dragging the video bigger and smaller, marker = marker colors and notes,
+# project = saving and opening projects,
+# chapter = markers as chapters in every kind of saved video.
+# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter ["dist/Video Boss.app"]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SUITE="$1"; APP="${2:-dist/Video Boss.app}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT

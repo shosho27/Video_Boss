@@ -15,7 +15,7 @@ final class MCPBridge: ObservableObject {
     /// Off until Shane turns it on in the window. Read for every request, so switching off takes effect at once.
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "mcpEnabled") }
     private static let actions = ["open_videos": "adding videos to the window", "set_timeline": "arranging the window's clips", "select_clip": "selecting a clip",
-                                  "seek": "moving the player", "preview": "showing a preview", "read_transcript": "reading a transcript's wording"]
+                                  "seek": "moving the player", "preview": "showing a preview", "set_markers": "marking up a clip", "save_project": "saving a project", "open_project": "opening a project", "read_transcript": "reading a transcript's wording"]
 
     func serve(app: AppState, log: SessionLog) async {
         do { try MCPTransport.prepare() } catch { log.add("MCP unavailable: \(error.localizedDescription)"); return }
@@ -102,13 +102,14 @@ final class MCPBridge: ObservableObject {
 
     /// Changes whenever the window's clips, order, ranges or rotation change, whoever changed them.
     private func revision(_ trim: TrimModel) -> String {
-        let text = trim.items.map { "\($0.id)|\($0.start)|\($0.end)|\($0.turns)|\($0.markers)" }.joined(separator: "\n")
+        let text = trim.items.map { "\($0.id)|\($0.start)|\($0.end)|\($0.turns)|\($0.savedMarkers)" }.joined(separator: "\n")
         return String(text.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 16)
     }
     private func describe(_ job: AgentJob) -> [String: Any] {
         var out: [String: Any] = ["job_id": job.id, "kind": job.kind, "agent": job.agent, "subject": job.subject, "state": job.state, "message": job.message,
                                   "progress": (job.progress * 100).rounded() / 100, "outputs": job.outputs, "created": ISO8601DateFormatter().string(from: job.created)]
         if let words = job.words { out["words"] = words }
+        if let cuts = job.cuts { out["cuts"] = cuts }
         return out
     }
 
@@ -141,7 +142,7 @@ final class MCPBridge: ObservableObject {
                   ["http", "https"].contains(parts.scheme?.lowercased() ?? ""), parts.host != nil else { throw fail("url must start with http:// or https://.") }
             return url
         }
-        if ["open_videos", "set_timeline", "select_clip", "seek", "preview"].contains(name) {
+        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "open_project"].contains(name) {
             guard !trim.busy else { throw fail("The window is busy exporting. Use export, which runs separately.") }
             app.tab = 2
         }
@@ -150,17 +151,18 @@ final class MCPBridge: ObservableObject {
             return ["version": AppInfo.version, "mcp_switch": "on", "app": source.label, "app_switch": "on", "connected": agents, "active_jobs": jobs.active.map(describe),
                     "queue_revision": revision(trim), "window_busy": trim.busy, "window_status": trim.status,
                     "selected": trim.items.firstIndex { $0.id == trim.selectedID }.map { $0 + 1 } as Any? ?? NSNull(),
-                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "error": $0.loadError as Any? ?? NSNull()] },
+                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.savedMarkers), "error": $0.loadError as Any? ?? NSNull()] },
+                    "project": trim.projectURL?.path as Any? ?? NSNull(), "unsaved_edits": trim.hasUnsavedWork,
                     "window_transcript_busy": transcript.busy]
         case "export":
             var request = args
             if args["segments"] == nil {
-                request["segments"] = try timeline(trim).map { ["path": $0.url.path, "start": $0.start, "end": $0.end, "turns": $0.turns] as [String: Any] }
+                request["segments"] = try timeline(trim).map { ["path": $0.url.path, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.markers)] as [String: Any] }
             }
             let pieces = request["segments"] as? [[String: Any]] ?? []
             let checked = try await AgentJobs.segments(pieces)
             return try start(request, checked.count == 1 ? checked[0].url.lastPathComponent : "\(checked.count) clips")
-        case "compress", "split", "frames":
+        case "compress", "split", "frames", "find_scenes":
             return try start(args, try await AgentJobs.segments([args])[0].url.lastPathComponent)
         case "download": return try start(args, URL(string: try link())?.host ?? "a link")
         case "transcribe":
@@ -196,6 +198,43 @@ final class MCPBridge: ObservableObject {
             let segments = try await AgentJobs.segments(args["segments"] as? [[String: Any]] ?? [])
             try await trim.replaceTimeline(segments) { self.revision(trim) == seen }
             return ["ok": true, "queue_revision": revision(trim)]
+        case "set_markers":
+            let i = args["index"] as? Int ?? (trim.items.firstIndex { $0.id == trim.selectedID } ?? -1) + 1
+            guard i > 0, i <= trim.items.count, trim.items[i - 1].duration > 0 else { throw fail("Invalid index, or the clip is still loading.") }
+            let item = trim.items[i - 1], list = try AgentJobs.markers(args["markers"] ?? [])
+            guard item.markers.isEmpty || args["queue_revision"] as? String == revision(trim) else {
+                throw fail("This clip has markers you haven't just read, so nothing was changed. Read status, include the markers to keep, and pass its queue_revision.")
+            }
+            guard list.allSatisfy({ $0.time <= item.duration }) else { throw fail("Every marker must be inside the video (0–\(item.duration) seconds).") }
+            trim.select(item.id); item.setMarkers(list)
+            return ["ok": true, "markers": Self.describe(item.savedMarkers), "queue_revision": revision(trim)]
+        case "save_project":
+            guard !trim.items.isEmpty else { throw fail("The window has no videos to save.") }
+            let folder = (args["output_dir"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? ProcessInfo.processInfo.environment["VB_OUTPUT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Video Boss", isDirectory: true)
+            if args["output_dir"] != nil {
+                var isFolder: ObjCBool = false
+                guard folder.path.hasPrefix("/"), FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { throw fail("output_dir must be an existing folder's absolute path.") }
+            } else { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            let wanted = (args["name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let name = (wanted.isEmpty ? trim.items[0].url.deletingPathExtension().lastPathComponent : wanted).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            guard !name.hasPrefix("."), name.utf8.count <= 200 else { throw fail("Choose another name.") }
+            // Always a new file, so an agent can't save over one of Shane's projects.
+            var file = folder.appendingPathComponent(name + ".videoboss"), n = 2
+            while FileManager.default.fileExists(atPath: file.path) { file = folder.appendingPathComponent("\(name) \(n).videoboss"); n += 1 }
+            try trim.writeCopy(to: file)
+            log.add("MCP \(agent): saved project \(file.path)")
+            return ["ok": true, "path": file.path]
+        case "open_project":
+            let file = try AgentJobs.file(args["path"])
+            guard file.pathExtension == "videoboss" else { throw fail("Give the path of a .videoboss project.") }
+            guard trim.items.isEmpty || args["queue_revision"] as? String == revision(trim) else {
+                throw fail("The window's queue has clips you haven't just read, so nothing was changed. Read status, check it is all right to replace them, and pass its queue_revision.")
+            }
+            guard !trim.hasUnsavedWork else { throw fail("The window has unsaved edits. Ask Shane to save the project first.") }
+            try await trim.openProject(at: file)
+            return ["ok": true, "message": trim.status, "queue_revision": revision(trim)]
         case "select_clip":
             guard let i = args["index"] as? Int, i > 0, i <= trim.items.count else { throw fail("Invalid index.") }
             trim.select(trim.items[i - 1].id)
@@ -221,7 +260,10 @@ final class MCPBridge: ObservableObject {
         guard !trim.items.isEmpty, trim.items.allSatisfy({ $0.duration > 0 && $0.loadError == nil && $0.length >= TrimModel.minLength }) else {
             throw VBError(message: "The window's queue is empty or still loading. Give segments instead.")
         }
-        return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns) }
+        return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns, markers: $0.savedMarkers) }
+    }
+    private static func describe(_ markers: [ProjectFile.Marker]) -> [[String: Any]] {
+        markers.map { ["time": $0.time, "color": $0.color ?? MarkerColor.cyan.rawValue, "note": $0.note ?? ""] }
     }
 }
 

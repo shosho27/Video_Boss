@@ -19,10 +19,11 @@ enum SceneFinder {
     static let minGap = 0.5
 
     /// Frames are shrunk first: cuts still show and long videos scan much faster. Times are in microseconds to stay exact.
+    /// In RGB, a cut between two shots of the same brightness still counts.
     static func arguments(input: URL, start: Double, length: Double, report: URL) -> [String] {
         ["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", String(format: "%.6f", start), "-i", input.path,
          "-t", String(format: "%.6f", length), "-map", "0:v:0", "-an", "-sn", "-dn",
-         "-vf", "scale=320:-2:flags=fast_bilinear,settb=1/1000000,scdet=t=100,metadata=print:key=lavfi.scd.score:value=\(lowestScore):function=greater:file=\(report.path)",
+         "-vf", "scale=320:-2:flags=fast_bilinear,format=gbrp,settb=1/1000000,scdet=t=100,metadata=print:key=lavfi.scd.score:value=\(lowestScore):function=greater:file=\(report.path)",
          "-progress", "pipe:1", "-f", "null", "-"]
     }
 

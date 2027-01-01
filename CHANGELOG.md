@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0 - 2027-01-01 (not released)
+Video Boss is becoming the one app: features from Shosho Video Frame Capture are being rebuilt here in Swift.
+- Find scenes: puts a marker at every cut in the trimmed range, with Fewer / Normal / More. Three minutes of a 1080p game scanned in about 3.5 seconds.
+- Markers have a color and a note, in a list under the timeline. M adds one at the frame on screen; typing a note doesn't trigger the editing keys.
+- Markers become chapters, titled with their notes, in videos saved with Save clip, Compress MP4 and Combine. Colors aren't stored in the video. Split files don't get chapters.
+- Projects: open, save and save as a .videoboss file (⌘O, ⌘S, ⇧⌘S). It keeps videos, order, trims, rotation, markers, colors and notes, points to the videos instead of copying them, and can find ones that were moved or renamed. Quitting or opening another project asks about unsaved work.
+- Drag the handle under the video to resize it; double-click to fit it to the window. The editor scrolls when it doesn't fit, and a render scrolls its progress bar into view.
+- MCP: new find_scenes, set_markers, save_project and open_project tools; export and compress accept markers; status lists them. save_project never overwrites a file, and open_project won't replace unsaved edits.
+- Fixed: Split at markers could start a part with one stray frame from the previous scene.
+- Tested with every suite in `Scripts/ui_checks.sh` and `Scripts/mcp_checks.py`. Not tested: the save, open and quit dialogs, double-clicking a project in Finder (not supported yet), a real multi-hour render with chapters, and chapters in the QuickTime app itself (Apple's chapter reader sees them). Not yet seen by Shane.
+
 ## 0.19.1 - 2027-01-01 (not released)
 - Save clip now shows the resolution it keeps, such as "Save clip (original 1080p)". It never used the Small / Good / Sharp sizes; only Compress MP4 does.
 - Fixed: the recommended sizes ignored how compressed the source already was, so Good could come out bigger than the original. Small, Good and Sharp now use at most 60%, 75% and 90% of the source's own video bitrate. High-quality sources keep the same sizes as before. The Android app doesn't have this limit.

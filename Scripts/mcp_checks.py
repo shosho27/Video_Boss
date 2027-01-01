@@ -50,6 +50,18 @@ def clip(name, seconds=6, size="320x240", speech=None):
     return str(out)
 
 
+def cuts_clip(name):   # red, green, blue: cuts at 2 and 4.5 seconds
+    out = MEDIA / name
+    subprocess.run([str(FFMPEG), "-y", "-v", "error"] + sum((["-f", "lavfi", "-i", "color=%s:size=320x240:rate=30:duration=%s" % x] for x in (("red", 2), ("green", 2.5), ("blue", 2))), []) +
+                   ["-f", "lavfi", "-i", "sine=duration=6.5", "-filter_complex", "[0][1][2]concat=n=3:v=1[v]", "-map", "[v]", "-map", "3:a", "-pix_fmt", "yuv420p", str(out)], check=True)
+    return str(out)
+
+
+def chapters(path):
+    t = subprocess.run([str(FFMPEG), "-i", str(path)], capture_output=True, text=True).stderr
+    return [(round(float(a), 1), b.strip()) for a, b in re.findall(r"Chapter #0:\d+: start ([\d.]+), end [\d.]+\s+Metadata:\s+title\s*: (.*)", t)]
+
+
 def probe(path):
     t = subprocess.run([str(FFMPEG), "-i", str(path)], capture_output=True, text=True).stderr
     h, m, s = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t).groups()
@@ -113,6 +125,14 @@ def jobs():
     check("download", abs(probe(r["download"]["outputs"][0])[0] - 4) < 0.2)
     check("transcript wording only on request", r["words"]["words"] >= 7 and "fox" not in json.dumps(r["words"]) and "fox" in d.ok("read_transcript", job_id=ids["words"]["job_id"])["srt"])
     check("each job has its own folder", len({Path(x["outputs"][0]).parent for x in r.values()}) == len(ids))
+    scenes = cuts_clip("Cuts.mp4"); before[Path(scenes)] = Path(scenes).read_bytes()
+    f = c.wait(c.ok("find_scenes", path=scenes)["job_id"]); check("scenes found", [round(x, 2) for x in f["cuts"]] == [2, 4.5] and f["outputs"] == [] and not list(OUT.glob("*" + f["job_id"])), f)
+    marks = [{"time": 2, "note": "Green; #2 = go"}, {"time": 4.5, "color": "Red"}]
+    x = c.ok("export", segments=[{"path": scenes, "start": 1, "markers": marks}])["job_id"]; y = d.ok("compress", path=scenes, target_mb=1, markers=marks)["job_id"]
+    z = c.ok("export", segments=[{"path": scenes, "start": 1, "end": 3, "markers": marks}, {"path": b}])["job_id"]
+    check("markers become chapters", chapters(c.wait(x)["outputs"][0]) == [(0, "Chapter 1"), (1, "Green; #2 = go"), (3.5, "Chapter 3")], chapters(c.wait(x)["outputs"][0]))
+    check("compressed videos too", [t for t, _ in chapters(c.wait(y)["outputs"][0])] == [0, 2, 4.5])
+    check("joined videos too", chapters(c.wait(z)["outputs"][0]) == [(0, "Cuts"), (1, "Green; #2 = go"), (2, "Two")], chapters(c.wait(z)["outputs"][0]))
     slow = c.ok("compress", path=big, target_mb=8)["job_id"]; queued = d.ok("export", segments=[{"path": b}])["job_id"]
     c.ok("cancel", job_id=queued); check("waiting job canceled", c.ok("job", job_id=queued)["state"] == "canceled")
     d.ok("cancel", job_id=slow); r = c.wait(slow, "canceled"); check("canceled job saved nothing", r["outputs"] == [] and not list(OUT.glob("*" + slow)))
@@ -129,7 +149,7 @@ def guards():
     switches(**{"claude-code": True, "grok": True})
     a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
-    check("no tool turns the switch on", len(names) == 16 and not [n for n in names if re.search("enable|switch|setting", n)], names)
+    check("no tool turns the switch on", len(names) == 20 and not [n for n in names if re.search("enable|switch|setting", n)], names)
     check("helper version matches the app", c.hello["serverInfo"]["version"] == Path("VERSION").read_text().strip())
     launch(False); check("off is reported", c.ready()["mcp_switch"] == "off")
     for n in names:
@@ -144,6 +164,19 @@ def guards():
     check("bad range leaves the queue alone", len(c.ok("status")["clips"]) == 2)
     c.ok("select_clip", index=2); c.ok("seek", seconds=0.5); c.refused("select_clip", index=9)
     check("window queue exports as a job", abs(probe(c.wait(c.ok("export")["job_id"])["outputs"][0])[0] - 2) < 0.2)
+    v = c.ok("status")["queue_revision"]; m = c.ok("set_markers", index=1, markers=[{"time": 3.5, "color": "Green", "note": "Fast break"}])
+    check("marker shown with its color and note", c.ok("status")["clips"][0]["markers"] == [{"time": 3.5, "color": "Green", "note": "Fast break"}] and m["queue_revision"] != v)
+    check("another agent can't replace markers unread", "nothing was changed" in d.refused("set_markers", index=1, markers=[]))
+    d.refused("set_markers", index=1, markers=[], queue_revision=v)
+    for bad in ([{"time": 99}], [{"time": 1, "color": "Plaid"}], [{"note": "no time"}], "x"): c.refused("set_markers", index=1, markers=bad, queue_revision=m["queue_revision"])
+    p1, p2 = c.ok("save_project", name="Game/1")["path"], c.ok("save_project", name="Game/1")["path"]
+    check("projects never overwrite", Path(p1).name == "Game-1.videoboss" and Path(p2).name == "Game-1 2.videoboss", [p1, p2])
+    c.refused("save_project", output_dir="/no/such/folder"); c.refused("open_project", path=a)
+    check("unsaved edits are protected", c.ok("status")["unsaved_edits"] and "unsaved" in c.refused("open_project", path=p1, queue_revision=c.ok("status")["queue_revision"]))
+    c.ok("set_timeline", segments=[{"path": a}], queue_revision=c.ok("status")["queue_revision"]); c.refused("open_project", path=p1)
+    c.ok("open_project", path=p1, queue_revision=c.ok("status")["queue_revision"]); s = c.ok("status")
+    check("project opens as saved", Path(s["project"]).resolve() == Path(p1).resolve() and not s["unsaved_edits"] and [(x["start"], x["end"]) for x in s["clips"]] == [(3, 4), (0, 1)] and s["clips"][0]["markers"][0]["note"] == "Fast break", s)
+    for p in (p1, p2): os.remove(p)
     c.refused("compress", path="relative.mp4"); c.refused("compress", path=str(MEDIA)); c.refused("export", segments=[{"path": a, "start": 3, "end": 2}])
     c.refused("download", url="file:///etc/hosts"); c.refused("download", url="--exec=x"); c.refused("transcribe"); c.refused("job", job_id="../x")
     c.refused("export", segments=[{"path": a}], output_dir="/no/such/folder")

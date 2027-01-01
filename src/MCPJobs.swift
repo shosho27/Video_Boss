@@ -15,12 +15,13 @@ struct AgentJob: Codable, Identifiable {
     var outputs: [String] = []
     var folder: String?
     var words: Int?
+    var cuts: [Double]?
     var finished: Date?
     var active: Bool { state == "queued" || state == "running" }
     /// Edits, downloads and transcriptions can run side by side; two of the same sort take turns.
     var lane: String { kind == "download" || kind == "transcribe" ? kind : "edit" }
     var doing: String {
-        let verb = ["export": "exporting", "compress": "compressing", "split": "splitting", "frames": "saving frames from", "download": "downloading", "transcribe": "transcribing"][kind] ?? kind
+        let verb = ["export": "exporting", "compress": "compressing", "split": "splitting", "frames": "saving frames from", "find_scenes": "finding scenes in", "download": "downloading", "transcribe": "transcribing"][kind] ?? kind
         return "\(agent) is \(verb) \(subject)" + (state == "queued" ? " · waiting" : progress > 0 ? " · \(Int(progress * 100))%" : "")
     }
 }
@@ -90,7 +91,7 @@ final class AgentJobs: ObservableObject {
                     self.change(job.id) { $0.folder = made.path }
                     let outputs = try await self.run(job, self.requests[job.id] ?? [:], made)
                     self.change(job.id) { $0.outputs = outputs.map(\.path) }
-                    self.finish(job.id, "done", outputs.count == 1 ? "Saved \(outputs[0].lastPathComponent)" : "Saved \(outputs.count) files")
+                    self.finish(job.id, "done", self.list.first { $0.id == job.id }?.cuts.map { "Found \($0.count) cut\($0.count == 1 ? "" : "s")" } ?? (outputs.count == 1 ? "Saved \(outputs[0].lastPathComponent)" : "Saved \(outputs.count) files"))
                 } catch {
                     let stopped = self.canceled.contains(job.id)
                     self.finish(job.id, stopped ? "canceled" : "failed", stopped ? "Canceled. Source files are unchanged." : error.localizedDescription)
@@ -155,6 +156,14 @@ final class AgentJobs: ObservableObject {
             let pieces = job.kind == "export" ? a["segments"] as? [[String: Any]] ?? [] : [a]
             try await model.replaceTimeline(try await Self.segments(pieces))
             guard !canceled.contains(job.id), let item = model.selected else { throw VBError(message: "Canceled.") }
+            if job.kind == "find_scenes" {
+                let level = SceneSensitivity(rawValue: a["sensitivity"] as? String ?? "") ?? .normal
+                model.findScenes(level)
+                await follow(job.id, busy: { model.busy }, state: { (model.progress, model.status) }, stop: model.cancel)
+                guard let scan = item.sceneScan, !canceled.contains(job.id) else { throw VBError(message: model.status) }
+                change(job.id) { $0.cuts = SceneFinder.times(scan, level) }
+                return []
+            }
             switch job.kind {
             case "export": if model.items.count == 1 { model.saveClip() } else { model.combine() }
             case "compress":
@@ -192,6 +201,18 @@ final class AgentJobs: ObservableObject {
               FileManager.default.isReadableFile(atPath: path) else { throw VBError(message: "Give the absolute path of a readable file.") }
         return URL(fileURLWithPath: path).standardizedFileURL
     }
+    /// Times are seconds in the source video, not in the trimmed range.
+    static func markers(_ value: Any?) throws -> [ProjectFile.Marker] {
+        guard let value else { return [] }
+        guard let list = value as? [[String: Any]], list.count <= 1000 else { throw VBError(message: "markers must be a list of up to 1000 {time, color, note}.") }
+        return try list.map { m in
+            guard let time = m["time"] as? Double, time.isFinite, time >= 0 else { throw VBError(message: "Every marker needs a time in seconds, 0 or more.") }
+            let color = m["color"] as? String, note = m["note"] as? String
+            guard color == nil || MarkerColor(rawValue: color!) != nil else { throw VBError(message: "Marker colors are \(MarkerColor.allCases.map(\.rawValue).joined(separator: ", ")).") }
+            guard (note?.count ?? 0) <= 500 else { throw VBError(message: "A marker note can have up to 500 characters.") }
+            return .init(time: time, color: color, note: note)
+        }
+    }
     /// Checks ranges and fills in a missing end from the file's own length.
     static func segments(_ pieces: [[String: Any]]) async throws -> [Segment] {
         guard !pieces.isEmpty else { throw VBError(message: "Provide at least one segment.") }
@@ -206,7 +227,7 @@ final class AgentJobs: ObservableObject {
             guard let end, start.isFinite, end.isFinite, start >= 0, end - start >= TrimModel.minLength else { throw VBError(message: "Invalid segment range.") }
             let turns = piece["turns"] as? Int ?? 0
             guard (0...3).contains(turns) else { throw VBError(message: "Turns must be between 0 and 3.") }
-            result.append(Segment(url: url, start: start, end: end, turns: turns))
+            result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"])))
         }
         return result
     }
