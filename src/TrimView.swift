@@ -122,6 +122,7 @@ private struct ItemEditor: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         PlayerView(player: model.player).frame(height: videoHeight(in: space.size.height)).background(Color.black)
+                            .overlay { DrawingCanvas(item: item, model: model) }
                         resizeHandle(in: space.size.height)
                         controls.background(GeometryReader { g in Color.clear.preference(key: ControlsHeight.self, value: g.size.height) })
                     }.padding(10)
@@ -193,6 +194,7 @@ private struct ItemEditor: View {
                 Button("Split at markers") { model.splitAtMarkers() }.fixedSize().disabled(model.busy || model.splitCount(item) < 2)
             }
             if !item.markers.isEmpty { MarkerList(item: item, model: model) }
+            DrawingPanel(item: item, model: model)
             HStack {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : item.height > 0 ? "Save clip (original \(min(item.width, item.height))p)" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
                     .help("Keeps the video's own resolution. To make it smaller, pick a size below and click Compress MP4")
@@ -263,6 +265,13 @@ private struct TrimStrip: View {
                 Rectangle().stroke(Color.yellow, lineWidth: 3)
                     .frame(width: max(0, x(item.end) - x(item.start)), height: h).offset(x: x(item.start))
                     .allowsHitTesting(false)
+                // when each drawing shows
+                ForEach(Array(item.drawings.enumerated()), id: \.element.id) { n, d in
+                    Capsule().fill(Color(nsColor: d.color.color)).overlay(Capsule().stroke(.black.opacity(0.6), lineWidth: 1))
+                        .frame(width: max(6, x(d.end) - x(d.start)), height: 7).offset(x: x(d.start), y: h - 11 - Double(n % 4) * 9)
+                        .help("\(d.kind == .text ? d.text : d.kind.rawValue), \(TimeFormat.string(d.start))–\(TimeFormat.string(d.end)) — click to select")
+                        .onTapGesture { model.selectedDrawing = d.id; model.seek(d.start) }
+                }
                 // playhead
                 Rectangle().fill(.white).frame(width: 2, height: h + 6).offset(x: x(model.playhead) - 1, y: -3)
                     .allowsHitTesting(false)

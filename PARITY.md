@@ -28,3 +28,4 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [x] All helpers bundled in the app (ffmpeg, deno, yt-dlp, whisper-cli), checksum-pinned, no Homebrew — confirmed on Mac 2026-12-12
 - [x] Share — confirmed on Mac 2026-12-12
 - [ ] Mac 0.20.0, not on Android: find scenes, marker colors and notes, markers as chapters, projects, resizable video.
+- [ ] Mac 0.21.0, not on Android: arrows, circles, boxes and text drawn on the video.

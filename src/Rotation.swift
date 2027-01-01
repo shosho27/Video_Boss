@@ -15,7 +15,7 @@ enum Rotation {
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw VBError(message: "This video has no picture macOS can read.")
         }
-        let (natural, preferred, fps) = try await track.load(.naturalSize, .preferredTransform, .nominalFrameRate)
+        let (natural, preferred, fps, step) = try await track.load(.naturalSize, .preferredTransform, .nominalFrameRate, .minFrameDuration)
         let duration = try await asset.load(.duration)
         let full = preferred.concatenating(transform(turns: turns))
         let rect = CGRect(origin: .zero, size: natural).applying(full)
@@ -28,8 +28,19 @@ enum Rotation {
         ins.layerInstructions = [layer]
         let vc = AVMutableVideoComposition()
         vc.renderSize = CGSize(width: even(abs(rect.width)), height: even(abs(rect.height)))
-        vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(1, (fps > 0 ? fps : 30).rounded())))
+        // The video's own step, so 29.97 stays 29.97. Uneven frame rates fall back to the average.
+        let steady = fps > 0 && step.isNumeric && abs(step.seconds * Double(fps) - 1) < 0.02
+        vc.frameDuration = steady ? step : CMTime(value: 1, timescale: CMTimeScale(max(1, (fps > 0 ? fps : 30).rounded())))
         vc.instructions = [ins]
+        return vc
+    }
+
+    /// What a saved clip needs on top of the video itself; nil when it is saved as it is.
+    static func render(_ asset: AVAsset, turns: Int, drawings: [Drawing], start: Double, end: Double) async throws -> AVMutableVideoComposition? {
+        let used = drawings.filter { $0.end > start && $0.start < end }
+        guard turns != 0 || !used.isEmpty else { return nil }
+        let vc = try await videoComposition(for: asset, turns: turns)
+        try DrawingPainter.add([.init(drawings: used, picture: CGRect(origin: .zero, size: vc.renderSize), start: start, end: end, offset: 0)], to: vc)
         return vc
     }
 

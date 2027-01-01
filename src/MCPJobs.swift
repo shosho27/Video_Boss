@@ -213,6 +213,27 @@ final class AgentJobs: ObservableObject {
             return .init(time: time, color: color, note: note)
         }
     }
+    /// Positions run 0 to 1 from the top left of the picture as shown, after any turns.
+    static func drawings(_ value: Any?) throws -> [Drawing] {
+        guard let value else { return [] }
+        guard let list = value as? [[String: Any]], list.count <= 200 else { throw VBError(message: "drawings must be a list of up to 200.") }
+        return try list.map { d in
+            func pick<T: RawRepresentable & CaseIterable>(_ key: String, _ fallback: T?) throws -> T where T.RawValue == String {
+                if d[key] == nil, let fallback { return fallback }
+                guard let v = (d[key] as? String).flatMap(T.init) else { throw VBError(message: "A drawing's \(key) must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
+                return v
+            }
+            func place(_ key: String) throws -> Double {
+                guard let v = d[key] as? Double, v.isFinite, (0...1).contains(v) else { throw VBError(message: "A drawing's \(key) must be between 0 and 1, from the top left of the picture.") }
+                return v
+            }
+            let kind: Drawing.Kind = try pick("kind", nil), x1 = try place("x1"), y1 = try place("y1"), words = d["text"] as? String ?? ""
+            guard let start = d["start"] as? Double, let end = d["end"] as? Double, start.isFinite, end.isFinite, start >= 0, end > start else { throw VBError(message: "A drawing needs start and end times in seconds, end after start.") }
+            guard kind != .text || !words.isEmpty, words.count <= 500 else { throw VBError(message: "A Text drawing needs text of up to 500 characters.") }
+            return Drawing(kind: kind, x1: x1, y1: y1, x2: kind == .text ? x1 : try place("x2"), y2: kind == .text ? y1 : try place("y2"), start: start, end: end,
+                           color: try pick("color", .red), size: try pick("size", .medium), text: kind == .text ? words : "")
+        }
+    }
     /// Checks ranges and fills in a missing end from the file's own length.
     static func segments(_ pieces: [[String: Any]]) async throws -> [Segment] {
         guard !pieces.isEmpty else { throw VBError(message: "Provide at least one segment.") }
@@ -227,7 +248,7 @@ final class AgentJobs: ObservableObject {
             guard let end, start.isFinite, end.isFinite, start >= 0, end - start >= TrimModel.minLength else { throw VBError(message: "Invalid segment range.") }
             let turns = piece["turns"] as? Int ?? 0
             guard (0...3).contains(turns) else { throw VBError(message: "Turns must be between 0 and 3.") }
-            result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"])))
+            result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"]), drawings: try drawings(piece["drawings"])))
         }
         return result
     }

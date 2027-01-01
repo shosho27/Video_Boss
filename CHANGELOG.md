@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.0 - 2027-01-01 (not released)
+Second step of bringing Shosho Video Frame Capture's features into Video Boss.
+- Draw on the video: arrows, circles, boxes and text, in seven colors and three sizes. Drag to draw, or click to place text. Each one shows for three seconds from the frame on screen; change its times in the Draw list. Bars on the timeline show when each appears.
+- Click a drawing to select it, drag it to move it, and drag its ends or corners to reshape it. ⌘Z undoes, Delete removes, Esc stops drawing.
+- Drawings are kept in Save clip, Split, Combine, Compress MP4, Save frame and Export frames. They turn with the video when it is rotated, and are saved in projects.
+- MCP: new set_drawings tool; export, split, compress and frames accept drawings; status lists them. set_drawings won't replace drawings the agent hasn't just read, and ⌘Z undoes it.
+- Rotated clips keep a 29.97 frame rate instead of becoming 30.
+- Tested with real mouse events and made-up videos, comparing saved frames with what was drawn. Not tested: real game footage, more than a few drawings in one render, and the combined-queue preview, which doesn't show drawings. Not yet seen by Shane.
+
 ## 0.20.0 - 2027-01-01 (not released)
 Video Boss is becoming the one app: features from Shosho Video Frame Capture are being rebuilt here in Swift.
 - Find scenes: puts a marker at every cut in the trimmed range, with Fewer / Normal / More. Three minutes of a 1080p game scanned in about 3.5 seconds.

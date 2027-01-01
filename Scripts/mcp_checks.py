@@ -133,6 +133,15 @@ def jobs():
     check("markers become chapters", chapters(c.wait(x)["outputs"][0]) == [(0, "Chapter 1"), (1, "Green; #2 = go"), (3.5, "Chapter 3")], chapters(c.wait(x)["outputs"][0]))
     check("compressed videos too", [t for t, _ in chapters(c.wait(y)["outputs"][0])] == [0, 2, 4.5])
     check("joined videos too", chapters(c.wait(z)["outputs"][0]) == [(0, "Cuts"), (1, "Green; #2 = go"), (2, "Two")], chapters(c.wait(z)["outputs"][0]))
+    draw = [{"kind": "Box", "x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5, "start": 1, "end": 3, "color": "White"}, {"kind": "Text", "x1": 0.5, "y1": 0.8, "start": 1, "end": 3, "text": "Hi"}]
+    both = [(t, c.ok(t, **a)["job_id"], c.ok(t, drawings=draw, **a)["job_id"]) for t, a in (("compress", {"path": scenes, "target_mb": 1}), ("split", {"path": scenes, "at": [3]}), ("frames", {"path": scenes, "per_second": 1}))]
+    both.append(("export", c.ok("export", segments=[{"path": scenes}])["job_id"], c.ok("export", segments=[{"path": scenes, "drawings": draw}])["job_id"]))
+    def still(path, t):   # one frame as raw gray pixels
+        path = Path(path); images = path.is_dir(); src = sorted(path.iterdir())[int(t)] if images else path
+        return subprocess.run([str(FFMPEG), "-v", "error"] + ([] if images else ["-ss", str(t)]) + ["-i", str(src), "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    for tool, without, drawn in both:
+        p, q = c.wait(without)["outputs"][0], c.wait(drawn)["outputs"][0]; diff = [sum(abs(m - n) > 60 for m, n in zip(still(p, t), still(q, t))) for t in (0, 2)]
+        check("drawings show in " + tool + " only at their time", diff[0] < 20 and diff[1] > 400, diff)
     slow = c.ok("compress", path=big, target_mb=8)["job_id"]; queued = d.ok("export", segments=[{"path": b}])["job_id"]
     c.ok("cancel", job_id=queued); check("waiting job canceled", c.ok("job", job_id=queued)["state"] == "canceled")
     d.ok("cancel", job_id=slow); r = c.wait(slow, "canceled"); check("canceled job saved nothing", r["outputs"] == [] and not list(OUT.glob("*" + slow)))
@@ -149,7 +158,7 @@ def guards():
     switches(**{"claude-code": True, "grok": True})
     a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
-    check("no tool turns the switch on", len(names) == 20 and not [n for n in names if re.search("enable|switch|setting", n)], names)
+    check("no tool turns the switch on", len(names) == 21 and not [n for n in names if re.search("enable|switch|setting", n)], names)
     check("helper version matches the app", c.hello["serverInfo"]["version"] == Path("VERSION").read_text().strip())
     launch(False); check("off is reported", c.ready()["mcp_switch"] == "off")
     for n in names:
@@ -169,13 +178,19 @@ def guards():
     check("another agent can't replace markers unread", "nothing was changed" in d.refused("set_markers", index=1, markers=[]))
     d.refused("set_markers", index=1, markers=[], queue_revision=v)
     for bad in ([{"time": 99}], [{"time": 1, "color": "Plaid"}], [{"note": "no time"}], "x"): c.refused("set_markers", index=1, markers=bad, queue_revision=m["queue_revision"])
+    box = {"kind": "Box", "x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.6, "start": 3, "end": 4, "color": "Cyan", "size": "Large"}; words = {"kind": "Text", "x1": 0.5, "y1": 0.5, "start": 3, "end": 4, "text": "Help side"}
+    m = c.ok("set_drawings", index=1, drawings=[box, words]); check("drawings shown as sent", c.ok("status")["clips"][0]["drawings"] == [box, dict(words, color="Red", size="Medium")], m)
+    check("another agent can't replace drawings unread", "nothing was changed" in d.refused("set_drawings", index=1, drawings=[]))
+    for bad in ([dict(box, x1=2)], [dict(box, end=99)], [dict(box, end=1)], [dict(box, kind="Star")], [dict(box, color="Plaid")], [dict(words, text="")], [{"kind": "Arrow", "x1": 0, "y1": 0, "start": 0, "end": 1}], "x"):
+        c.refused("set_drawings", index=1, drawings=bad, queue_revision=m["queue_revision"])
+    c.refused("export", segments=[{"path": a, "drawings": [dict(box, kind="Star")]}])
     p1, p2 = c.ok("save_project", name="Game/1")["path"], c.ok("save_project", name="Game/1")["path"]
     check("projects never overwrite", Path(p1).name == "Game-1.videoboss" and Path(p2).name == "Game-1 2.videoboss", [p1, p2])
     c.refused("save_project", output_dir="/no/such/folder"); c.refused("open_project", path=a)
     check("unsaved edits are protected", c.ok("status")["unsaved_edits"] and "unsaved" in c.refused("open_project", path=p1, queue_revision=c.ok("status")["queue_revision"]))
     c.ok("set_timeline", segments=[{"path": a}], queue_revision=c.ok("status")["queue_revision"]); c.refused("open_project", path=p1)
     c.ok("open_project", path=p1, queue_revision=c.ok("status")["queue_revision"]); s = c.ok("status")
-    check("project opens as saved", Path(s["project"]).resolve() == Path(p1).resolve() and not s["unsaved_edits"] and [(x["start"], x["end"]) for x in s["clips"]] == [(3, 4), (0, 1)] and s["clips"][0]["markers"][0]["note"] == "Fast break", s)
+    check("project opens as saved", Path(s["project"]).resolve() == Path(p1).resolve() and not s["unsaved_edits"] and [(x["start"], x["end"]) for x in s["clips"]] == [(3, 4), (0, 1)] and s["clips"][0]["markers"][0]["note"] == "Fast break" and len(s["clips"][0]["drawings"]) == 2, s)
     for p in (p1, p2): os.remove(p)
     c.refused("compress", path="relative.mp4"); c.refused("compress", path=str(MEDIA)); c.refused("export", segments=[{"path": a, "start": 3, "end": 2}])
     c.refused("download", url="file:///etc/hosts"); c.refused("download", url="--exec=x"); c.refused("transcribe"); c.refused("job", job_id="../x")

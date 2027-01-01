@@ -12,6 +12,7 @@ struct ProjectFile: Codable, Equatable {
         var start: Double, end: Double
         var turns: Int               // clockwise quarter turns
         var markers: [Marker]
+        var drawings: [Drawing]?     // missing when there are none
     }
     static let currentFormat = 1
     var format = currentFormat
@@ -29,14 +30,14 @@ extension TrimModel {
     private func snapshot(bookmarks: Bool) -> ProjectFile {
         ProjectFile(savedBy: "Video Boss \(AppInfo.version)", selected: items.firstIndex { $0.id == selectedID }, videos: items.map { i in
             .init(path: i.url.path, bookmark: bookmarks ? (try? i.url.bookmarkData()) ?? i.savedBookmark : nil, start: i.start, end: i.end, turns: i.turns,
-                  markers: i.savedMarkers)
+                  markers: i.savedMarkers, drawings: i.drawings.isEmpty ? nil : i.drawings)
         })
     }
 
     /// An open project that differs from its file, or markers that were never saved. Trims alone don't nag.
     var hasUnsavedWork: Bool {
         if projectURL != nil { return snapshot(bookmarks: false).edits != savedEdits }
-        return items.contains { !$0.markers.isEmpty }
+        return items.contains { !$0.markers.isEmpty || !$0.drawings.isEmpty }
     }
 
     func save(to url: URL) throws {
@@ -64,7 +65,7 @@ extension TrimModel {
             let item = TrimItem(url: Self.find(v, beside: url))
             item.start = v.start; item.end = v.end; item.turns = ((v.turns % 4) + 4) % 4
             item.savedRange = (v.start, v.end); item.savedBookmark = v.bookmark
-            item.setMarkers(v.markers)
+            item.setMarkers(v.markers); item.drawings = v.drawings ?? []
             return item
         }
         items = opened
@@ -121,7 +122,7 @@ extension TrimModel {
     func okToLoseEdits(_ doing: String) -> Bool {
         guard hasUnsavedWork else { return true }
         let alert = NSAlert()
-        alert.messageText = projectURL.map { "Save changes to \($0.deletingPathExtension().lastPathComponent)?" } ?? "Save your markers as a project?"
+        alert.messageText = projectURL.map { "Save changes to \($0.deletingPathExtension().lastPathComponent)?" } ?? "Save your markers and drawings as a project?"
         alert.informativeText = "Your unsaved edits will be lost by \(doing)."
         for title in ["Save", "Cancel", "Don't Save"] { alert.addButton(withTitle: title) }
         switch alert.runModal() {
@@ -152,7 +153,7 @@ struct ProjectMenu: View {
             Button("Open Project…") { model.chooseProject() }.disabled(model.busy)
             Button("Save Project") { model.saveProject() }.disabled(model.items.isEmpty)
             Button("Save Project As…") { model.saveProject(asNew: true) }.disabled(model.items.isEmpty)
-        }.fixedSize().help("Save your videos, trims, markers, colors and notes to carry on later (⌘S)")
+        }.fixedSize().help("Save your videos, trims, markers, notes and drawings to carry on later (⌘S)")
     }
 }
 

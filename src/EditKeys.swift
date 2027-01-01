@@ -44,6 +44,9 @@ struct EditKeys: NSViewRepresentable {
             guard active, let window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSText),
                   let model, model.selected.map({ $0.duration > 0 }) == true else { return false }
             let held = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if held == .command, event.charactersIgnoringModifiers?.lowercased() == "z" { return model.undoDrawing() }
+            if held.isEmpty, [51, 117].contains(event.keyCode) { return model.removeDrawing(model.selectedDrawing) }
+            if held.isEmpty, event.keyCode == 53, model.drawingTool != nil || model.selectedDrawing != nil { model.drawingTool = nil; model.selectedDrawing = nil; return true }
             if event.keyCode == 123 || event.keyCode == 124, held.isSubset(of: .shift) {
                 model.step((event.keyCode == 124 ? 1 : -1) * (held.contains(.shift) ? 10 : 1))
                 return true

@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.20.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.21.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -36,6 +36,8 @@ cloud service, nothing to install besides the app.
 - **Editing keys:** J plays backward, K pauses, L plays forward (press J or L again for 2×, 4×, 8×). I sets the start and
   O the end at the frame on screen. ← and → move one frame, or ten with Shift. Space plays the range and M adds a marker.
 - **Markers** can have a color and a note. **Find scenes** adds one at every cut; its arrow offers fewer or more.
+- **Draw** arrows, circles, boxes and text on the video. Each shows for the times you set and is kept in every saved video and
+  image. Drag a drawing to move it; ⌘Z undoes and Delete removes.
 - **Chapters:** markers become chapters, titled with their notes, in videos made with Save clip, Compress MP4 and Combine.
 - **Projects:** save your videos, trims, markers and notes to a `.videoboss` file from the **Project** menu (⌘S) and carry on
   later. A project points to your videos, so keep the video files.
@@ -72,7 +74,7 @@ click **AI assistant…** at the top of the window. The Claude app, Claude Code 
 The switches keep apps apart for you; they aren't passwords. Apps are told apart by the `app=` part of the command, or by
 name if you connected one before 0.19.0. Phones and websites can't connect, because the server runs only on your Mac.
 
-Agents can export, compress, split, find scenes, save frames, download and transcribe, and can set markers and save or open projects. Each request is a **job** with its own ID:
+Agents can export, compress, split, find scenes, save frames, download and transcribe, and can set markers, draw on the video and save or open projects. Each request is a **job** with its own ID:
 it runs apart from the window, saves into its own new folder (default `~/Movies/Video Boss`) and never overwrites a
 file, so several agents can work at once. Agents can also show you an edit in the window, but can't replace a queue
 that changed since they read it. Turning MCP off, or closing Video Boss, stops their jobs.

@@ -78,15 +78,28 @@ enum AutoPlan {
 enum CompressCommand {
     /// ffmpeg arguments matching the Android app's encoder settings (libx264 veryfast, capped VBR, mono AAC).
     static func arguments(input: URL, output: URL, start: Double, clipSeconds: Double,
-                          maxSide: Int, fps: Double?, bitrate: Double, includeAudio: Bool, turns: Int = 0) -> [String] {
+                          maxSide: Int, fps: Double?, bitrate: Double, includeAudio: Bool, turns: Int = 0, drawings: [DrawingPainter.Patch] = [], shown: CGSize = .zero) -> [String] {
         var filter = (Rotation.ffmpegFilter(turns: turns).map { $0 + "," } ?? "") + "scale=w=\(maxSide):h=\(maxSide):force_original_aspect_ratio=decrease:force_divisible_by=2"
         if let fps { filter += String(format: ",fps=%.3f", fps) }
         let b = Int(bitrate)
         var args = ["-hide_banner", "-loglevel", "warning", "-nostdin", "-y"]
         if start > 0 { args += ["-ss", String(format: "%.3f", start)] }
-        args += ["-i", input.path, "-t", String(format: "%.3f", clipSeconds), "-map", "0:v:0"]
+        args += ["-i", input.path]
+        for d in drawings { args += ["-i", d.file.path] }
+        args += ["-t", String(format: "%.3f", clipSeconds)]
+        if drawings.isEmpty { args += ["-map", "0:v:0", "-vf", filter] } else {
+            // Drawn at the picture's full size, after the turn and before shrinking, in the video's own color system.
+            let matrix = min(shown.width, shown.height) >= 720 ? "bt709" : "bt601"
+            var graph = "[0:v:0]" + (Rotation.ffmpegFilter(turns: turns).map { $0 + "," } ?? "") + "scale=\(Int(shown.width)):\(Int(shown.height)),setsar=1[v0]"
+            for (i, d) in drawings.enumerated() {
+                graph += ";[\(i + 1):v]scale=out_color_matrix=\(matrix):out_range=tv,format=yuva420p[d\(i)]"
+                graph += String(format: ";[v%d][d%d]overlay=x=%d:y=%d:enable='gte(t,%.4f)*lt(t,%.4f)'[v%d]", i, i, d.x, d.y, d.start, d.end, i + 1)
+            }
+            let rest = filter.components(separatedBy: "scale=w=").last.map { "scale=w=" + $0 } ?? filter   // the turn is already done
+            args += ["-filter_complex", graph + ";[v\(drawings.count)]\(rest)[out]", "-map", "[out]"]
+        }
         if includeAudio { args += ["-map", "0:a:0?"] }
-        args += ["-vf", filter, "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
                  "-b:v", "\(b)", "-maxrate", "\(b * 3 / 2)", "-bufsize", "\(b * 2)"]
         args += includeAudio ? ["-c:a", "aac", "-b:a", "64k", "-ac", "1"] : ["-an"]
         args += ["-movflags", "+faststart", "-progress", "pipe:1", output.path]

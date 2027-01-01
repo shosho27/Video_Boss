@@ -8,12 +8,14 @@ struct Segment: Sendable {
     let end: Double
     var turns = 0   // extra clockwise quarter turns
     var markers: [ProjectFile.Marker] = []
+    var drawings: [Drawing] = []
 }
 
 enum Combiner {
+    /// Drawings are added only for export; macOS can't play them back live.
     /// Joins segments end to end. Every segment is scaled to fit the first segment's frame
     /// (aspect kept, black bars), so mixed sizes and orientations line up. Missing audio stays silent.
-    static func build(_ segments: [Segment]) async throws -> (AVMutableComposition, AVMutableVideoComposition) {
+    static func build(_ segments: [Segment], forExport: Bool = false) async throws -> (AVMutableComposition, AVMutableVideoComposition) {
         guard !segments.isEmpty else { throw VBError(message: "Nothing to combine.") }
         let comp = AVMutableComposition()
         guard let vTrack = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
@@ -36,8 +38,7 @@ enum Combiner {
             let (natural, preferred, trackRange, fps) = try await v.load(.naturalSize, .preferredTransform, .timeRange, .nominalFrameRate)
             let transform = preferred.concatenating(Rotation.transform(turns: seg.turns))
             maxFPS = max(maxFPS, fps)
-            let wanted = CMTimeRange(start: CMTime(seconds: seg.start, preferredTimescale: 600),
-                                     end: CMTime(seconds: seg.end, preferredTimescale: 600))
+            let wanted = TrimModel.timeRange(seg.start, seg.end)
             let range = wanted.intersection(trackRange)
             guard range.duration.seconds > 0.05 else { throw VBError(message: "\(seg.url.lastPathComponent): the trimmed range is empty.") }
             let rect = CGRect(origin: .zero, size: natural).applying(transform)
@@ -48,8 +49,8 @@ enum Combiner {
         let render = CGSize(width: even(pieces[0].0.size.width), height: even(pieces[0].0.size.height))
 
         var instructions: [AVMutableVideoCompositionInstruction] = []
-        var cursor = CMTime.zero
-        for (piece, v, a, _) in pieces {
+        var cursor = CMTime.zero, overlays: [DrawingPainter.Overlay] = []
+        for (i, (piece, v, a, _)) in pieces.enumerated() {
             try vTrack.insertTimeRange(piece.range, of: v, at: cursor)
             if let a {
                 let aRange = piece.range.intersection(try await a.load(.timeRange))
@@ -64,6 +65,9 @@ enum Combiner {
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: (render.width - rect.width * scale) / 2,
                                                  y: (render.height - rect.height * scale) / 2))
+            let shown = CGSize(width: rect.width * scale, height: rect.height * scale), from = piece.range.start.seconds
+            overlays.append(.init(drawings: segments[i].drawings, picture: CGRect(x: (render.width - shown.width) / 2, y: (render.height - shown.height) / 2, width: shown.width, height: shown.height),
+                                  start: from, end: piece.range.end.seconds, offset: cursor.seconds - from))
             let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
             layer.setTransform(t, at: cursor)
             let ins = AVMutableVideoCompositionInstruction()
@@ -79,6 +83,7 @@ enum Combiner {
         let fps = maxFPS > 0 ? min(60, max(24, maxFPS)) : 30
         vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps.rounded()))
         vc.instructions = instructions
+        if forExport { try DrawingPainter.add(overlays, to: vc) }
         return (comp, vc)
     }
 

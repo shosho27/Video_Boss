@@ -15,7 +15,7 @@ final class MCPBridge: ObservableObject {
     /// Off until Shane turns it on in the window. Read for every request, so switching off takes effect at once.
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "mcpEnabled") }
     private static let actions = ["open_videos": "adding videos to the window", "set_timeline": "arranging the window's clips", "select_clip": "selecting a clip",
-                                  "seek": "moving the player", "preview": "showing a preview", "set_markers": "marking up a clip", "save_project": "saving a project", "open_project": "opening a project", "read_transcript": "reading a transcript's wording"]
+                                  "seek": "moving the player", "preview": "showing a preview", "set_markers": "marking up a clip", "set_drawings": "drawing on a clip", "save_project": "saving a project", "open_project": "opening a project", "read_transcript": "reading a transcript's wording"]
 
     func serve(app: AppState, log: SessionLog) async {
         do { try MCPTransport.prepare() } catch { log.add("MCP unavailable: \(error.localizedDescription)"); return }
@@ -102,7 +102,7 @@ final class MCPBridge: ObservableObject {
 
     /// Changes whenever the window's clips, order, ranges or rotation change, whoever changed them.
     private func revision(_ trim: TrimModel) -> String {
-        let text = trim.items.map { "\($0.id)|\($0.start)|\($0.end)|\($0.turns)|\($0.savedMarkers)" }.joined(separator: "\n")
+        let text = trim.items.map { "\($0.id)|\($0.start)|\($0.end)|\($0.turns)|\($0.savedMarkers)|\($0.drawings)" }.joined(separator: "\n")
         return String(text.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 16)
     }
     private func describe(_ job: AgentJob) -> [String: Any] {
@@ -142,7 +142,7 @@ final class MCPBridge: ObservableObject {
                   ["http", "https"].contains(parts.scheme?.lowercased() ?? ""), parts.host != nil else { throw fail("url must start with http:// or https://.") }
             return url
         }
-        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "open_project"].contains(name) {
+        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "set_drawings", "open_project"].contains(name) {
             guard !trim.busy else { throw fail("The window is busy exporting. Use export, which runs separately.") }
             app.tab = 2
         }
@@ -151,13 +151,13 @@ final class MCPBridge: ObservableObject {
             return ["version": AppInfo.version, "mcp_switch": "on", "app": source.label, "app_switch": "on", "connected": agents, "active_jobs": jobs.active.map(describe),
                     "queue_revision": revision(trim), "window_busy": trim.busy, "window_status": trim.status,
                     "selected": trim.items.firstIndex { $0.id == trim.selectedID }.map { $0 + 1 } as Any? ?? NSNull(),
-                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.savedMarkers), "error": $0.loadError as Any? ?? NSNull()] },
+                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.savedMarkers), "drawings": Self.describe($0.drawings), "error": $0.loadError as Any? ?? NSNull()] },
                     "project": trim.projectURL?.path as Any? ?? NSNull(), "unsaved_edits": trim.hasUnsavedWork,
                     "window_transcript_busy": transcript.busy]
         case "export":
             var request = args
             if args["segments"] == nil {
-                request["segments"] = try timeline(trim).map { ["path": $0.url.path, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.markers)] as [String: Any] }
+                request["segments"] = try timeline(trim).map { ["path": $0.url.path, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.markers), "drawings": Self.describe($0.drawings)] as [String: Any] }
             }
             let pieces = request["segments"] as? [[String: Any]] ?? []
             let checked = try await AgentJobs.segments(pieces)
@@ -208,6 +208,17 @@ final class MCPBridge: ObservableObject {
             guard list.allSatisfy({ $0.time <= item.duration }) else { throw fail("Every marker must be inside the video (0–\(item.duration) seconds).") }
             trim.select(item.id); item.setMarkers(list)
             return ["ok": true, "markers": Self.describe(item.savedMarkers), "queue_revision": revision(trim)]
+        case "set_drawings":
+            let i = args["index"] as? Int ?? (trim.items.firstIndex { $0.id == trim.selectedID } ?? -1) + 1
+            guard i > 0, i <= trim.items.count, trim.items[i - 1].duration > 0 else { throw fail("Invalid index, or the clip is still loading.") }
+            let item = trim.items[i - 1], list = try AgentJobs.drawings(args["drawings"] ?? [])
+            guard item.drawings.isEmpty || args["queue_revision"] as? String == revision(trim) else {
+                throw fail("This clip has drawings you haven't just read, so nothing was changed. Read status, include the drawings to keep, and pass its queue_revision.")
+            }
+            guard list.allSatisfy({ $0.end <= item.duration + 0.001 }) else { throw fail("Every drawing must be inside the video (0–\(item.duration) seconds).") }
+            trim.select(item.id); trim.rememberDrawings(); item.drawings = list   // Shane can undo it with ⌘Z
+            if let first = list.first { trim.seek(first.start) }
+            return ["ok": true, "drawings": Self.describe(item.drawings), "queue_revision": revision(trim)]
         case "save_project":
             guard !trim.items.isEmpty else { throw fail("The window has no videos to save.") }
             let folder = (args["output_dir"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -260,7 +271,14 @@ final class MCPBridge: ObservableObject {
         guard !trim.items.isEmpty, trim.items.allSatisfy({ $0.duration > 0 && $0.loadError == nil && $0.length >= TrimModel.minLength }) else {
             throw VBError(message: "The window's queue is empty or still loading. Give segments instead.")
         }
-        return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns, markers: $0.savedMarkers) }
+        return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns, markers: $0.savedMarkers, drawings: $0.drawings) }
+    }
+    private static func describe(_ drawings: [Drawing]) -> [[String: Any]] {
+        drawings.map { d in
+            var out: [String: Any] = ["kind": d.kind.rawValue, "x1": d.x1, "y1": d.y1, "start": d.start, "end": d.end, "color": d.color.rawValue, "size": d.size.rawValue]
+            if d.kind == .text { out["text"] = d.text } else { out["x2"] = d.x2; out["y2"] = d.y2 }
+            return out
+        }
     }
     private static func describe(_ markers: [ProjectFile.Marker]) -> [[String: Any]] {
         markers.map { ["time": $0.time, "color": $0.color ?? MarkerColor.cyan.rawValue, "note": $0.note ?? ""] }
