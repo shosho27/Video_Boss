@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.1 - 2027-01-01 (not released)
+- Save clip now shows the resolution it keeps, such as "Save clip (original 1080p)". It never used the Small / Good / Sharp sizes; only Compress MP4 does.
+- Fixed: the recommended sizes ignored how compressed the source already was, so Good could come out bigger than the original. Small, Good and Sharp now use at most 60%, 75% and 90% of the source's own video bitrate. High-quality sources keep the same sizes as before. The Android app doesn't have this limit.
+- Tested with `Scripts/ui_checks.sh preset`: real renders from a normal and a heavily compressed 10-second 1080p video came out at 480p, 720p and 1080p, each smaller than its source, and Save clip kept 1080p. The key, share, progress and MCP checks pass. A real two-hour compress was not run. Not yet seen by Shane.
+
 ## 0.19.0 - 2027-01-01
 - New AI assistant panel, modelled on Plan It Coach It's: a switch, an Add button, setup steps and a status line (with last use) for the Claude app, Claude Code (Terminal), ChatGPT (Codex), Gemini CLI, Antigravity, Grok, OpenCode and other apps.
 - Every AI app starts off, including ones connected before this version. Switching one off refuses its next request and stops only its jobs. The MCP switch still stops everything.

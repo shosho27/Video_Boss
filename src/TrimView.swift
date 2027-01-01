@@ -145,7 +145,8 @@ private struct ItemEditor: View {
                 Button("Split at markers") { model.splitAtMarkers() }.disabled(model.busy || model.splitCount(item) < 2)
             }
             HStack {
-                Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
+                Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : item.height > 0 ? "Save clip (original \(min(item.width, item.height))p)" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
+                    .help("Keeps the video's own resolution. To make it smaller, pick a size below and click Compress MP4")
                 Button("Transcribe") { model.player.pause(); app.sendToTranscript(item.url) }.disabled(item.duration == 0)
                     .help("Opens the whole video in Transcript. For just a part, save the clip and pick it there under From another tab")
                 Spacer()

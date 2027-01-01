@@ -124,10 +124,15 @@ struct QualityTier: Identifiable, Equatable {
     /// Frame rate used: the tier's, but never above the source's.
     func effectiveFPS(sourceFPS: Double) -> Double { sourceFPS > 0 ? min(fps, sourceFPS) : fps }
 
-    /// MB target that gives this tier clean quality for a clip, rounded up to 0.1 MB (at least 0.5).
-    func targetMB(width: Int, height: Int, sourceFPS: Double, clipSeconds: Double, includeAudio: Bool) -> Double {
+    /// The most of the source's own video rate this tier may use, so compressing always makes the file smaller.
+    private var sourceShare: Double { self == .small ? 0.6 : self == .good ? 0.75 : 0.9 }
+
+    /// MB target that gives this tier clean quality for a clip, rounded up to 0.1 MB (at least 0.5). A source that is already
+    /// heavily compressed (`sourceBPS`, 0 when unknown) has no more detail to keep, so its rate sets the limit.
+    func targetMB(width: Int, height: Int, sourceFPS: Double, clipSeconds: Double, includeAudio: Bool, sourceBPS: Double = 0) -> Double {
         let pixels = Double(longSide) * Double(shortSide(width: width, height: height))
-        let videoBPS = pixels * effectiveFPS(sourceFPS: sourceFPS) * AutoPlan.bppX264
+        let clean = pixels * effectiveFPS(sourceFPS: sourceFPS) * AutoPlan.bppX264
+        let videoBPS = sourceBPS > 0 ? max(CompressSettings.minVideoBPS, min(clean, sourceBPS * sourceShare)) : clean
         let totalBits = (videoBPS + (includeAudio ? CompressSettings.audioBPS : 0)) * clipSeconds
         let mb = totalBits / 8 / 1_048_576 / CompressSettings.sizeHeadroom
         return max(0.5, (mb * 10).rounded(.up) / 10)

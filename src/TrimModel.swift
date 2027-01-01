@@ -15,6 +15,7 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var width = 0
     @Published var height = 0
     @Published var fps = 0.0
+    @Published var videoBPS = 0.0        // the source's own video bitrate, 0 when unknown
     @Published var result: String?       // last batch outcome for this item
     @Published var resultFailed = false
     @Published var loadError: String?
@@ -119,7 +120,7 @@ final class TrimModel: ObservableObject {
             }
             let item = TrimItem(url: source.url)
             item.duration = source.duration; item.width = source.width; item.height = source.height
-            item.fps = source.fps; item.thumbnails = source.thumbnails
+            item.fps = source.fps; item.videoBPS = source.videoBPS; item.thumbnails = source.thumbnails
             item.start = segment.start; item.end = segment.end; item.turns = segment.turns
             replacement.append(item)
         }
@@ -164,9 +165,9 @@ final class TrimModel: ObservableObject {
             let tracks = try await asset.loadTracks(withMediaType: .video)
             guard !tracks.isEmpty else { throw VBError(message: "No video track macOS can read.") }
             item.duration = d; item.start = 0; item.end = d
-            let (natural, transform, rate) = try await tracks[0].load(.naturalSize, .preferredTransform, .nominalFrameRate)
+            let (natural, transform, rate, bps) = try await tracks[0].load(.naturalSize, .preferredTransform, .nominalFrameRate, .estimatedDataRate)
             let oriented = CGRect(origin: .zero, size: natural).applying(transform)
-            item.width = Int(abs(oriented.width).rounded()); item.height = Int(abs(oriented.height).rounded()); item.fps = Double(rate)
+            item.width = Int(abs(oriented.width).rounded()); item.height = Int(abs(oriented.height).rounded()); item.fps = Double(rate); item.videoBPS = Double(bps)
             if item.id == selectedID { status = "\(item.name) · \(TimeFormat.string(d))" }
             if includeThumbnails { await loadThumbnails(item) }
         } catch {
@@ -333,7 +334,7 @@ final class TrimModel: ObservableObject {
     }
 
     func tierMB(_ t: QualityTier, _ item: TrimItem) -> Double {
-        t.targetMB(width: item.width, height: item.height, sourceFPS: item.fps, clipSeconds: item.length, includeAudio: compressAudio)
+        t.targetMB(width: item.width, height: item.height, sourceFPS: item.fps, clipSeconds: item.length, includeAudio: compressAudio, sourceBPS: item.videoBPS)
     }
 
     func applyTier(_ t: QualityTier, _ item: TrimItem) {
