@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.21.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.22.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -38,9 +38,17 @@ cloud service, nothing to install besides the app.
 - **Markers** can have a color and a note. **Find scenes** adds one at every cut; its arrow offers fewer or more.
 - **Draw** arrows, circles, boxes and text on the video. Each shows for the times you set and is kept in every saved video and
   image. Drag a drawing to move it; ⌘Z undoes and Delete removes.
+- **Freeze** the frame on screen for 1 to 60 seconds, for example while a drawing explains it. The video is silent during a freeze.
+- **Voiceover:** **Record voice** plays the video (muted, so it isn't picked up) while you talk, or **Audio file…** adds a
+  recording you have. Under a voiceover the video's own sound is lowered, muted or kept. macOS asks for the microphone the first
+  time. Recordings are kept in `~/Movies/Video Boss/Voiceovers`.
+- **Captions:** make them from the speech in the trimmed range (on your Mac, English), load an SRT file, or type them. They become part of
+  the picture, at the top or bottom; turn **Show captions** off to leave them out. They can be saved as SRT.
+- **GIF, MP3 and contact sheet:** a looping GIF of up to 60 seconds, the clip's sound as MP3, or a printable PDF of pictures with
+  their times, evenly spaced or one per marker with its note.
 - **Chapters:** markers become chapters, titled with their notes, in videos made with Save clip, Compress MP4 and Combine.
-- **Projects:** save your videos, trims, markers and notes to a `.videoboss` file from the **Project** menu (⌘S) and carry on
-  later. A project points to your videos, so keep the video files.
+- **Projects:** save your videos, trims, markers, notes, drawings, freezes, voiceovers and captions to a `.videoboss` file from the **Project** menu (⌘S) and carry on
+  later. A project points to your videos and voiceovers, so keep those files.
 - **Resize the video** by dragging the handle under it. Double-click the handle to fit it to the window.
 - **Combine** several videos (each trimmed) into one, in the order you set.
 - **Split at markers** into one file per section.
@@ -74,12 +82,12 @@ click **AI assistant…** at the top of the window. The Claude app, Claude Code 
 The switches keep apps apart for you; they aren't passwords. Apps are told apart by the `app=` part of the command, or by
 name if you connected one before 0.19.0. Phones and websites can't connect, because the server runs only on your Mac.
 
-Agents can export, compress, split, find scenes, save frames, download and transcribe, and can set markers, draw on the video and save or open projects. Each request is a **job** with its own ID:
+Agents can export, compress, split, find scenes, save frames, make GIFs, MP3s and contact sheets, download and transcribe. They can set markers, drawings, freezes, voiceovers and captions, and save or open projects. Only you can record with the microphone. Each request is a **job** with its own ID:
 it runs apart from the window, saves into its own new folder (default `~/Movies/Video Boss`) and never overwrites a
 file, so several agents can work at once. Agents can also show you an edit in the window, but can't replace a queue
 that changed since they read it. Turning MCP off, or closing Video Boss, stops their jobs.
 
-Transcript wording is returned only when an agent calls `read_transcript`; it then goes to that AI service.
+Transcript and caption wording is returned only when an agent calls `read_transcript` or `read_captions`; it then goes to that AI service.
 
 To add it to Claude Code yourself:
 

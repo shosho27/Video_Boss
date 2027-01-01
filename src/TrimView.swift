@@ -160,7 +160,7 @@ private struct ItemEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             TrimStrip(item: item, model: model).frame(height: 64)
             HStack(spacing: 14) {
-                Button(model.isPlaying ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
+                Button(model.isPlaying || model.frozen != nil ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
                 Text(TimeFormat.string(model.playhead)).monospacedDigit().foregroundStyle(.secondary)
                 if model.speed != 0 && model.speed != 1 { Text("\(Int(model.speed))×").monospacedDigit().foregroundStyle(.orange) }
                 Button { model.rotate(-1) } label: { Image(systemName: "rotate.left") }
@@ -171,7 +171,7 @@ private struct ItemEditor: View {
                 Button("Save frame") { model.saveFrame() }.disabled(model.busy || item.duration == 0)
                     .help("Saves the frame under the playhead at full resolution as \(model.imageFormat.rawValue)")
                 Spacer()
-                Text("Clip length \(TimeFormat.string(item.length))").monospacedDigit()
+                Text("Clip length \(TimeFormat.string(item.savedLength))").monospacedDigit()
                 Button("Reset") { model.resetRange() }
             }
             HStack(alignment: .top, spacing: 24) {
@@ -195,6 +195,7 @@ private struct ItemEditor: View {
             }
             if !item.markers.isEmpty { MarkerList(item: item, model: model) }
             DrawingPanel(item: item, model: model)
+            ExtrasPanel(item: item, model: model)
             HStack {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : item.height > 0 ? "Save clip (original \(min(item.width, item.height))p)" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
                     .help("Keeps the video's own resolution. To make it smaller, pick a size below and click Compress MP4")
@@ -207,6 +208,7 @@ private struct ItemEditor: View {
             Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             CompressPanel(item: item, model: model).id("compress")
             FramesPanel(item: item, model: model)
+            MoreFilesPanel(item: item, model: model)
         }
     }
 }
@@ -271,6 +273,14 @@ private struct TrimStrip: View {
                         .frame(width: max(6, x(d.end) - x(d.start)), height: 7).offset(x: x(d.start), y: h - 11 - Double(n % 4) * 9)
                         .help("\(d.kind == .text ? d.text : d.kind.rawValue), \(TimeFormat.string(d.start))–\(TimeFormat.string(d.end)) — click to select")
                         .onTapGesture { model.selectedDrawing = d.id; model.seek(d.start) }
+                }
+                ForEach(item.extras.voices) { v in
+                    Capsule().fill(.purple).overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1)).frame(width: max(6, x(min(d, v.start + v.length)) - x(v.start)), height: 7).offset(x: x(v.start), y: 5)
+                        .help("Voiceover at \(TimeFormat.string(v.start)) — click to jump").onTapGesture { model.seek(v.start) }
+                }
+                ForEach(item.extras.freezes) { f in
+                    Image(systemName: "snowflake").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).padding(2).background(.cyan, in: Circle()).offset(x: x(f.at) - 8, y: 14)
+                        .help("Freezes for \(TimeFormat.string(f.seconds)) at \(TimeFormat.string(f.at)) — click to jump").onTapGesture { model.seek(f.at) }
                 }
                 // playhead
                 Rectangle().fill(.white).frame(width: 2, height: h + 6).offset(x: x(model.playhead) - 1, y: -3)

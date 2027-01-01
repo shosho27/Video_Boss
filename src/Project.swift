@@ -13,6 +13,7 @@ struct ProjectFile: Codable, Equatable {
         var turns: Int               // clockwise quarter turns
         var markers: [Marker]
         var drawings: [Drawing]?     // missing when there are none
+        var extras: Extras?          // freezes, voiceovers and captions
     }
     static let currentFormat = 1
     var format = currentFormat
@@ -21,7 +22,7 @@ struct ProjectFile: Codable, Equatable {
     var videos: [Video]
 
     /// What counts as an edit: not the selection, the app version or the bookmarks.
-    var edits: [Video] { videos.map { var v = $0; v.bookmark = nil; return v } }
+    var edits: [Video] { videos.map { var v = $0; v.bookmark = nil; v.extras = v.extras?.plain; return v } }
 }
 
 extension UTType { static let videoBossProject = UTType(filenameExtension: "videoboss") ?? .json }
@@ -30,14 +31,14 @@ extension TrimModel {
     private func snapshot(bookmarks: Bool) -> ProjectFile {
         ProjectFile(savedBy: "Video Boss \(AppInfo.version)", selected: items.firstIndex { $0.id == selectedID }, videos: items.map { i in
             .init(path: i.url.path, bookmark: bookmarks ? (try? i.url.bookmarkData()) ?? i.savedBookmark : nil, start: i.start, end: i.end, turns: i.turns,
-                  markers: i.savedMarkers, drawings: i.drawings.isEmpty ? nil : i.drawings)
+                  markers: i.savedMarkers, drawings: i.drawings.isEmpty ? nil : i.drawings, extras: i.extras.isEmpty ? nil : i.savedExtras(bookmarks))
         })
     }
 
     /// An open project that differs from its file, or markers that were never saved. Trims alone don't nag.
     var hasUnsavedWork: Bool {
         if projectURL != nil { return snapshot(bookmarks: false).edits != savedEdits }
-        return items.contains { !$0.markers.isEmpty || !$0.drawings.isEmpty }
+        return items.contains { !$0.markers.isEmpty || !$0.drawings.isEmpty || !$0.extras.isEmpty }
     }
 
     func save(to url: URL) throws {
@@ -62,10 +63,11 @@ extension TrimModel {
         guard header.format <= ProjectFile.currentFormat else { throw VBError(message: "\(url.lastPathComponent) was made by a newer Video Boss. Check for Updates, then open it again.") }
         guard let file = try? coder.decode(ProjectFile.self, from: data) else { throw VBError(message: "\(url.lastPathComponent) is damaged and can't be read.") }
         let opened = file.videos.map { v -> TrimItem in
-            let item = TrimItem(url: Self.find(v, beside: url))
+            let item = TrimItem(url: Self.find(v.path, v.bookmark, beside: url))
             item.start = v.start; item.end = v.end; item.turns = ((v.turns % 4) + 4) % 4
             item.savedRange = (v.start, v.end); item.savedBookmark = v.bookmark
-            item.setMarkers(v.markers); item.drawings = v.drawings ?? []
+            item.setMarkers(v.markers); item.drawings = v.drawings ?? []; item.extras = v.extras ?? Extras()
+            for i in item.extras.voices.indices { let o = item.extras.voices[i]; item.extras.voices[i].path = Self.find(o.path, o.bookmark, beside: url).path }
             return item
         }
         items = opened
@@ -80,11 +82,11 @@ extension TrimModel {
     }
 
     /// The saved place first, then wherever macOS says it went, then the project's own folder.
-    private static func find(_ v: ProjectFile.Video, beside project: URL) -> URL {
-        let saved = URL(fileURLWithPath: v.path), here = { (u: URL) in FileManager.default.fileExists(atPath: u.path) }
+    private static func find(_ path: String, _ bookmark: Data?, beside project: URL) -> URL {
+        let saved = URL(fileURLWithPath: path), here = { (u: URL) in FileManager.default.fileExists(atPath: u.path) }
         if here(saved) { return saved }
         var stale = false
-        if let b = v.bookmark, let u = try? URL(resolvingBookmarkData: b, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale), here(u) { return u }
+        if let b = bookmark, let u = try? URL(resolvingBookmarkData: b, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale), here(u) { return u }
         let beside = project.deletingLastPathComponent().appendingPathComponent(saved.lastPathComponent)
         return here(beside) ? beside : saved
     }
@@ -122,7 +124,7 @@ extension TrimModel {
     func okToLoseEdits(_ doing: String) -> Bool {
         guard hasUnsavedWork else { return true }
         let alert = NSAlert()
-        alert.messageText = projectURL.map { "Save changes to \($0.deletingPathExtension().lastPathComponent)?" } ?? "Save your markers and drawings as a project?"
+        alert.messageText = projectURL.map { "Save changes to \($0.deletingPathExtension().lastPathComponent)?" } ?? "Save your edits as a project?"
         alert.informativeText = "Your unsaved edits will be lost by \(doing)."
         for title in ["Save", "Cancel", "Don't Save"] { alert.addButton(withTitle: title) }
         switch alert.runModal() {
@@ -134,6 +136,12 @@ extension TrimModel {
 }
 
 extension TrimItem {
+    /// With bookmarks, so a voiceover that was moved or renamed can still be found.
+    func savedExtras(_ bookmarks: Bool) -> Extras {
+        var e = extras
+        if bookmarks { for i in e.voices.indices { e.voices[i].bookmark = (try? e.voices[i].url.bookmarkData()) ?? e.voices[i].bookmark } }
+        return e
+    }
     var savedMarkers: [ProjectFile.Marker] {
         markers.map { t in
             let m = info(t)

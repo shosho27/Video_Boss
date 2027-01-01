@@ -21,7 +21,7 @@ struct AgentJob: Codable, Identifiable {
     /// Edits, downloads and transcriptions can run side by side; two of the same sort take turns.
     var lane: String { kind == "download" || kind == "transcribe" ? kind : "edit" }
     var doing: String {
-        let verb = ["export": "exporting", "compress": "compressing", "split": "splitting", "frames": "saving frames from", "find_scenes": "finding scenes in", "download": "downloading", "transcribe": "transcribing"][kind] ?? kind
+        let verb = ["export": "exporting", "compress": "compressing", "split": "splitting", "frames": "saving frames from", "gif": "making a GIF from", "mp3": "saving the sound of", "contact_sheet": "making a contact sheet of", "find_scenes": "finding scenes in", "download": "downloading", "transcribe": "transcribing"][kind] ?? kind
         return "\(agent) is \(verb) \(subject)" + (state == "queued" ? " · waiting" : progress > 0 ? " · \(Int(progress * 100))%" : "")
     }
 }
@@ -187,6 +187,16 @@ final class AgentJobs: ObservableObject {
                 model.imageFormat = a["format"] as? String == "JPEG" ? .jpeg : .png
                 model.framesFullQuality = a["full_quality"] as? Bool ?? false
                 model.exportFrames()
+            case "gif":
+                if let side = a["size"] as? Int { guard (100...1280).contains(side) else { throw VBError(message: "size must be between 100 and 1280.") }; model.gifSide = side }
+                model.saveGIF()
+            case "mp3":
+                if let rate = a["kbps"] as? Int { guard [128, 192, 320].contains(rate) else { throw VBError(message: "kbps must be 128, 192 or 320.") }; model.mp3Rate = rate }
+                model.saveMP3()
+            case "contact_sheet":
+                if let n = a["pictures"] as? Int { guard (1...500).contains(n) else { throw VBError(message: "pictures must be between 1 and 500.") }; model.sheetCount = n }
+                else { model.sheetMarkers = !item.markers.isEmpty }
+                model.saveContactSheet()
             default: throw VBError(message: "Unknown job.")
             }
             await follow(job.id, busy: { model.busy }, state: { (model.progress, model.status) }, stop: model.cancel)
@@ -234,6 +244,40 @@ final class AgentJobs: ObservableObject {
                            color: try pick("color", .red), size: try pick("size", .medium), text: kind == .text ? words : "")
         }
     }
+    static func extras(_ piece: [String: Any]) async throws -> Extras {
+        var e = Extras()
+        func list(_ key: String, _ most: Int) throws -> [[String: Any]] {
+            guard let value = piece[key] else { return [] }
+            guard let l = value as? [[String: Any]], l.count <= most else { throw VBError(message: "\(key) must be a list of up to \(most).") }
+            return l
+        }
+        func pick<T: RawRepresentable & CaseIterable>(_ key: String, _ fallback: T) throws -> T where T.RawValue == String {
+            guard let given = piece[key] else { return fallback }
+            guard let v = (given as? String).flatMap(T.init) else { throw VBError(message: "\(key) must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
+            return v
+        }
+        e.freezes = try list("freezes", 100).map {
+            guard let at = $0["at"] as? Double, let s = $0["seconds"] as? Double, at.isFinite, at >= 0, s >= 0.1, s <= Freeze.longest else { throw VBError(message: "A freeze needs at (seconds in the source video) and seconds from 0.1 to 60.") }
+            return Freeze(at: at, seconds: s)
+        }.sorted { $0.at < $1.at }
+        for v in try list("voiceovers", 50) {
+            guard let start = v["start"] as? Double, start.isFinite, start >= 0 else { throw VBError(message: "A voiceover needs a start time in seconds, 0 or more.") }
+            let url = try file(v["path"]); e.voices.append(Voice(path: url.path, start: start, length: try await TrimModel.soundLength(url)))
+        }
+        e.captions = try list("captions", 5000).map {
+            guard let a = $0["start"] as? Double, let b = $0["end"] as? Double, a.isFinite, b.isFinite, a >= 0, b > a, let text = $0["text"] as? String, !text.isEmpty, text.count <= 500 else { throw VBError(message: "A caption needs start, end (after start) and text of up to 500 characters.") }
+            return Caption(start: a, end: b, text: text)
+        }.sorted { $0.start < $1.start }
+        e.sound = try pick("voiceover_sound", .lower); e.place = try pick("caption_place", .bottom); e.size = try pick("caption_size", .medium)
+        return e
+    }
+    /// The same, as a request.
+    static func describe(_ e: Extras, captions: Bool) -> [String: Any] {
+        var out: [String: Any] = ["freezes": e.freezes.map { ["at": $0.at, "seconds": $0.seconds] }, "voiceovers": e.voices.map { ["path": $0.path, "start": $0.start] as [String: Any] },
+                                  "voiceover_sound": e.sound.rawValue, "caption_place": e.place.rawValue, "caption_size": e.size.rawValue]
+        if captions, e.showCaptions { out["captions"] = e.captions.map { ["start": $0.start, "end": $0.end, "text": $0.text] as [String: Any] } }
+        return out
+    }
     /// Checks ranges and fills in a missing end from the file's own length.
     static func segments(_ pieces: [[String: Any]]) async throws -> [Segment] {
         guard !pieces.isEmpty else { throw VBError(message: "Provide at least one segment.") }
@@ -248,7 +292,7 @@ final class AgentJobs: ObservableObject {
             guard let end, start.isFinite, end.isFinite, start >= 0, end - start >= TrimModel.minLength else { throw VBError(message: "Invalid segment range.") }
             let turns = piece["turns"] as? Int ?? 0
             guard (0...3).contains(turns) else { throw VBError(message: "Turns must be between 0 and 3.") }
-            result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"]), drawings: try drawings(piece["drawings"])))
+            result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"]), drawings: try drawings(piece["drawings"]), extras: try await extras(piece)))
         }
         return result
     }

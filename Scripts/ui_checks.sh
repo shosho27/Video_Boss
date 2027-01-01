@@ -6,7 +6,8 @@
 # project = saving and opening projects,
 # chapter = markers as chapters in every kind of saved video.
 # drawing = arrows, circles, boxes and text: drawing them, and every kind of saved file showing them.
-# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing ["dist/Video Boss.app"]
+# extras = freezes, voiceovers, captions, GIF, MP3 and contact sheets. It never uses the microphone.
+# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras ["dist/Video Boss.app"]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SUITE="$1"; APP="${2:-dist/Video Boss.app}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT

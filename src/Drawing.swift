@@ -33,6 +33,7 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
     var start: Double, end: Double
     var color = Ink.red, size = Size.medium
     var text = ""
+    var caption = false              // sits against the top or bottom edge instead of around its middle
 
     private enum CodingKeys: String, CodingKey { case kind, x1, y1, x2, y2, start, end, color, size, text }
 
@@ -60,8 +61,12 @@ enum DrawingPainter {
         let f = font(d, size), style = NSMutableParagraphStyle(); style.alignment = .center
         let s = NSAttributedString(string: d.text.isEmpty ? " " : d.text, attributes: [.font: f, .foregroundColor: d.color.color, .paragraphStyle: style])
         let pad = CGSize(width: f.pointSize * 0.4, height: f.pointSize * 0.2)
-        let fit = s.boundingRect(with: CGSize(width: max(10, size.width * 0.94 - pad.width * 2), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
+        let fit = s.boundingRect(with: CGSize(width: max(10, size.width * (d.caption ? 0.84 : 0.94) - pad.width * 2), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
         let w = ceil(fit.width) + pad.width * 2, h = ceil(fit.height) + pad.height * 2
+        if d.caption {
+            let gap = size.height * 0.04
+            return (s, CGRect(x: (size.width - w) / 2, y: d.y1 < 0.5 ? gap : max(0, size.height - h - gap), width: w, height: h))
+        }
         // A long text near an edge slides in rather than being cut off.
         return (s, CGRect(x: min(max(0, d.x1 * size.width - w / 2), max(0, size.width - w)), y: min(max(0, d.y1 * size.height - h / 2), max(0, size.height - h)), width: w, height: h))
     }
@@ -131,28 +136,20 @@ enum DrawingPainter {
         return ctx.makeImage() ?? frame
     }
 
-    /// Drawings for one stretch of a video macOS renders. `picture` is where that stretch's picture sits in the frame, and
-    /// `offset` turns source time into the time the renderer uses.
-    struct Overlay { let drawings: [Drawing], picture: CGRect, start: Double, end: Double, offset: Double }
+    /// Drawings for one stretch of a video macOS renders, one for each of its instructions. `picture` is where that stretch's picture
+    /// sits in the frame, and `offset` turns source time into the time the renderer uses.
+    struct Overlay { let drawings: [Drawing], picture: CGRect, natural: CGSize, start: Double, end: Double, offset: Double; var extras = Extras() }
 
-    static func add(_ overlays: [Overlay], to composition: AVMutableVideoComposition) throws {
+    static func add(_ overlays: [Overlay], to composition: AVMutableVideoComposition) {
         guard overlays.contains(where: { !$0.drawings.isEmpty }) else { return }
-        let size = composition.renderSize, parent = CALayer(), video = CALayer()
-        parent.frame = CGRect(origin: .zero, size: size); video.frame = parent.frame; parent.addSublayer(video)
-        for o in overlays {
-            for d in o.drawings {
-                let from = max(d.start, o.start), to = min(d.end, o.end)
-                guard to > from, let (image, at) = try image(d, size: o.picture.size) else { continue }
-                let layer = CALayer(); layer.contents = image; layer.opacity = 0
-                layer.frame = CGRect(x: o.picture.minX.rounded(.down) + at.minX, y: size.height - o.picture.minY.rounded(.down) - at.maxY,   // whole pixels stay sharp
-                                     width: at.width, height: at.height)
-                let show = CABasicAnimation(keyPath: "opacity"); show.fromValue = 1; show.toValue = 1; show.isRemovedOnCompletion = false
-                let begin = max(AVCoreAnimationBeginTimeAtZero, from + o.offset - Drawing.slack)
-                show.beginTime = begin; show.duration = to + o.offset - Drawing.slack - begin
-                layer.add(show, forKey: "show"); parent.addSublayer(layer)
-            }
+        composition.instructions = zip(composition.instructions, overlays).map { old, o in
+            OverlayInstruction(old, natural: o.natural, marks: o.drawings.compactMap { d in
+                let from = max(d.start, o.start), to = min(d.end, o.end); guard to > from else { return nil }
+                let time = { (t: Double) in t + o.offset + o.extras.frozen(from: o.start, to: t) - Drawing.slack }
+                return .init(drawing: d, picture: o.picture, begin: from == o.start ? -1 : time(from), end: to == o.end ? .infinity : time(to))
+            })
         }
-        composition.animationTool = AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: video, in: parent)
+        composition.customVideoCompositorClass = OverlayRender.self
     }
 
     /// Writes one PNG per drawing for ffmpeg, placed on a picture of `size`. Times count from the start of the clip.

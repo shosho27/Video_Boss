@@ -142,6 +142,17 @@ def jobs():
     for tool, without, drawn in both:
         p, q = c.wait(without)["outputs"][0], c.wait(drawn)["outputs"][0]; diff = [sum(abs(m - n) > 60 for m, n in zip(still(p, t), still(q, t))) for t in (0, 2)]
         check("drawings show in " + tool + " only at their time", diff[0] < 20 and diff[1] > 400, diff)
+    voice = str(MEDIA / "voice.wav"); subprocess.run([str(FFMPEG), "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=1000:duration=1", voice], check=True); before[Path(voice)] = Path(voice).read_bytes()
+    extra = {"freezes": [{"at": 1, "seconds": 2}], "voiceovers": [{"path": voice, "start": 1}], "voiceover_sound": "Mute", "captions": [{"start": 1, "end": 2, "text": "Hello"}], "caption_place": "Top"}
+    made = {"export": c.ok("export", segments=[dict(extra, path=scenes), {"path": b}]), "compress": d.ok("compress", path=scenes, target_mb=1, **extra), "split": c.ok("split", path=scenes, at=[3], **extra),
+            "gif": d.ok("gif", path=scenes, end=3, size=200, freezes=extra["freezes"], captions=extra["captions"]), "mp3": c.ok("mp3", path=scenes, kbps=128, **{k: extra[k] for k in ("freezes", "voiceovers", "voiceover_sound")}),
+            "contact_sheet": d.ok("contact_sheet", path=scenes, pictures=20), "job": c.ok("compress", path=a, target_mb=1, captions_job=ids["words"]["job_id"]), "plain": c.ok("compress", path=a, target_mb=1)}
+    made = {k: c.wait(v["job_id"])["outputs"] for k, v in made.items()}
+    check("freezes lengthen every kind", [round(probe(made[k][0])[0], 1) for k in ("export", "compress", "split")] == [12.5, 8.5, 5] and abs(probe(made["gif"][0])[0] - 5) < 0.15, {k: probe(made[k][0])[0] for k in ("export", "compress", "split", "gif")})
+    check("gif size", probe(made["gif"][0])[1] == (200, 150)); t = subprocess.run([str(FFMPEG), "-i", made["mp3"][0]], capture_output=True, text=True).stderr
+    check("mp3", "128 kb/s" in t and "00:00:08.5" in t, t); check("contact sheet", Path(made["contact_sheet"][0]).read_bytes()[:4] == b"%PDF")
+    check("captions come straight from a transcribe job", sum(abs(m - n) > 60 for m, n in zip(still(made["job"][0], 1), still(made["plain"][0], 1))) > 400)
+    check("caption wording isn't shown in jobs", "fox" not in json.dumps(c.ok("jobs")) and "fox" not in "".join(f.read_text() for f in (ROOT / "mcp").rglob("*.json")))
     slow = c.ok("compress", path=big, target_mb=8)["job_id"]; queued = d.ok("export", segments=[{"path": b}])["job_id"]
     c.ok("cancel", job_id=queued); check("waiting job canceled", c.ok("job", job_id=queued)["state"] == "canceled")
     d.ok("cancel", job_id=slow); r = c.wait(slow, "canceled"); check("canceled job saved nothing", r["outputs"] == [] and not list(OUT.glob("*" + slow)))
@@ -158,7 +169,7 @@ def guards():
     switches(**{"claude-code": True, "grok": True})
     a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
-    check("no tool turns the switch on", len(names) == 21 and not [n for n in names if re.search("enable|switch|setting", n)], names)
+    check("no tool turns the switch on", len(names) == 28 and not [n for n in names if re.search("enable|switch|setting", n)], names)
     check("helper version matches the app", c.hello["serverInfo"]["version"] == Path("VERSION").read_text().strip())
     launch(False); check("off is reported", c.ready()["mcp_switch"] == "off")
     for n in names:
@@ -184,19 +195,29 @@ def guards():
     for bad in ([dict(box, x1=2)], [dict(box, end=99)], [dict(box, end=1)], [dict(box, kind="Star")], [dict(box, color="Plaid")], [dict(words, text="")], [{"kind": "Arrow", "x1": 0, "y1": 0, "start": 0, "end": 1}], "x"):
         c.refused("set_drawings", index=1, drawings=bad, queue_revision=m["queue_revision"])
     c.refused("export", segments=[{"path": a, "drawings": [dict(box, kind="Star")]}])
+    rev = lambda: c.ok("status")["queue_revision"]
+    voice = str(MEDIA / "v.wav"); subprocess.run([str(FFMPEG), "-y", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", voice], check=True)
+    c.ok("set_freezes", index=1, freezes=[{"at": 3.5, "seconds": 2}]); c.ok("set_voiceovers", index=1, voiceovers=[{"path": voice, "start": 3}], voiceover_sound="Keep"); c.ok("set_captions", index=1, captions=[{"start": 3, "end": 4, "text": "Secret words"}], caption_size="Small")
+    s = c.ok("status"); k = s["clips"][0]; check("freezes, voiceovers and captions shown", k["saved_length"] == 3 and k["extras"]["freezes"] == [{"at": 3.5, "seconds": 2}] and k["extras"]["voiceover_sound"] == "Keep" and k["caption_count"] == 1, k)
+    check("status keeps caption wording out", "Secret" not in json.dumps(s) and c.ok("read_captions", index=1)["captions"][0]["text"] == "Secret words")
+    for tool, args in (("set_freezes", {"freezes": []}), ("set_voiceovers", {"voiceovers": []}), ("set_captions", {"captions": []})): check("another agent can't clear them unread", "nothing was changed" in d.refused(tool, index=1, **args))
+    for tool, args in (("set_freezes", {"freezes": [{"at": 1, "seconds": 99}]}), ("set_freezes", {"freezes": [{"at": 99, "seconds": 1}]}), ("set_voiceovers", {"voiceovers": [{"path": "/no.wav", "start": 0}]}), ("set_voiceovers", {"voiceovers": [], "voiceover_sound": "Loud"}),
+                       ("set_captions", {}), ("set_captions", {"captions": [{"start": 2, "end": 1, "text": "x"}]}), ("set_captions", {"captions_job": "nope"})): c.refused(tool, index=1, queue_revision=rev(), **args)
+    c.refused("contact_sheet", path="relative.mp4"); c.refused("gif", path=a, freezes=[{"at": 1}])
+    check("window queue exports with them", abs(probe(c.wait(c.ok("export")["job_id"])["outputs"][0])[0] - 4) < 0.1)
     p1, p2 = c.ok("save_project", name="Game/1")["path"], c.ok("save_project", name="Game/1")["path"]
     check("projects never overwrite", Path(p1).name == "Game-1.videoboss" and Path(p2).name == "Game-1 2.videoboss", [p1, p2])
     c.refused("save_project", output_dir="/no/such/folder"); c.refused("open_project", path=a)
     check("unsaved edits are protected", c.ok("status")["unsaved_edits"] and "unsaved" in c.refused("open_project", path=p1, queue_revision=c.ok("status")["queue_revision"]))
     c.ok("set_timeline", segments=[{"path": a}], queue_revision=c.ok("status")["queue_revision"]); c.refused("open_project", path=p1)
     c.ok("open_project", path=p1, queue_revision=c.ok("status")["queue_revision"]); s = c.ok("status")
-    check("project opens as saved", Path(s["project"]).resolve() == Path(p1).resolve() and not s["unsaved_edits"] and [(x["start"], x["end"]) for x in s["clips"]] == [(3, 4), (0, 1)] and s["clips"][0]["markers"][0]["note"] == "Fast break" and len(s["clips"][0]["drawings"]) == 2, s)
+    check("project opens as saved", Path(s["project"]).resolve() == Path(p1).resolve() and not s["unsaved_edits"] and [(x["start"], x["end"]) for x in s["clips"]] == [(3, 4), (0, 1)] and s["clips"][0]["markers"][0]["note"] == "Fast break" and len(s["clips"][0]["drawings"]) == 2 and s["clips"][0]["saved_length"] == 3 and s["clips"][0]["caption_count"] == 1, s)
     for p in (p1, p2): os.remove(p)
     c.refused("compress", path="relative.mp4"); c.refused("compress", path=str(MEDIA)); c.refused("export", segments=[{"path": a, "start": 3, "end": 2}])
     c.refused("download", url="file:///etc/hosts"); c.refused("download", url="--exec=x"); c.refused("transcribe"); c.refused("job", job_id="../x")
     c.refused("export", segments=[{"path": a}], output_dir="/no/such/folder")
     c.wait(c.ok("split", path=a, at=[50])["job_id"], "failed")
-    check("failed job leaves no folder", len(list(OUT.iterdir())) == 1, list(OUT.iterdir()))
+    check("failed job leaves no folder", len(list(OUT.iterdir())) == 2, list(OUT.iterdir()))
     second = subprocess.Popen([str(APP), "-mcpEnabled", "YES", "-ApplePersistenceIgnoreState", "YES"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(2); before = len(c.ok("jobs")["jobs"]); c.wait(c.ok("export", segments=[{"path": a}])["job_id"])
     check("two open copies don't both answer", len(c.ok("jobs")["jobs"]) == before + 1); second.kill(); second.wait()

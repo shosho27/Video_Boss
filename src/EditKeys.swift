@@ -55,7 +55,7 @@ struct EditKeys: NSViewRepresentable {
             guard !event.isARepeat else { return true }   // holding L shouldn't race up to full speed
             switch key {
             case "j": model.shuttle(-1)
-            case "k": model.player.pause()
+            case "k": model.stopPlayback()
             case "l": model.shuttle(1)
             case "i": model.markIn()
             case "m": model.playhead = model.now; model.addMarker()
@@ -84,7 +84,7 @@ extension TrimModel {
     /// Moves by whole frames, pausing first.
     func step(_ frames: Int) {
         guard let current = player.currentItem else { return }
-        player.pause()
+        stopPlayback()
         current.step(byCount: frames)
         playhead = now
     }

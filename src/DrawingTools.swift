@@ -9,11 +9,11 @@ extension TrimModel {
     /// Call before changing drawings, so ⌘Z can bring them back.
     func rememberDrawings() {
         guard let item = selected else { return }
-        item.pastDrawings.append(item.drawings); if item.pastDrawings.count > 100 { item.pastDrawings.removeFirst() }
+        item.past.append((item.drawings, item.extras)); if item.past.count > 100 { item.past.removeFirst() }
     }
     func undoDrawing() -> Bool {
-        guard let item = selected, let last = item.pastDrawings.popLast() else { return false }
-        item.drawings = last; status = "Undid the last drawing change"; return true
+        guard let item = selected, let last = item.past.popLast() else { return false }
+        item.drawings = last.drawings; item.extras = last.extras; status = "Undid the last change"; return true
     }
     /// From the frame on screen for three seconds, or the last three seconds near the end.
     func drawingTimes(_ item: TrimItem) -> (Double, Double) {
@@ -64,7 +64,7 @@ struct DrawingCanvas: NSViewRepresentable {
             guard let ctx = NSGraphicsContext.current?.cgContext else { return }
             let r = picture; guard r.width > 0 else { return }
             ctx.clip(to: r); ctx.translateBy(x: r.minX, y: r.minY)
-            for d in visible() + (draft.map { [$0] } ?? []) { DrawingPainter.paint(d, size: r.size, in: ctx) }
+            for d in (item?.extras.captionDrawings(at: model?.playhead ?? 0) ?? []) + visible() + (draft.map { [$0] } ?? []) { DrawingPainter.paint(d, size: r.size, in: ctx) }
             guard let d = chosen, model?.isPlaying == false else { return }
             ctx.setStrokeColor(NSColor.white.cgColor); ctx.setLineWidth(1); ctx.setLineDash(phase: 0, lengths: [4, 3])
             ctx.stroke(DrawingPainter.frame(d, r.size).insetBy(dx: -4, dy: -4)); ctx.setLineDash(phase: 0, lengths: [])
@@ -118,7 +118,7 @@ struct DrawingCanvas: NSViewRepresentable {
             guard let item else { return }
             if let d = draft {   // a click without a drag draws nothing
                 if hypot((d.x2 - d.x1) * picture.width, (d.y2 - d.y1) * picture.height) > 6 { add(d) }
-            } else if grab != nil, item.drawings != before { item.pastDrawings.append(before) }
+            } else if grab != nil, item.drawings != before { item.past.append((before, item.extras)) }
         }
         private func add(_ d: Drawing) {
             guard let item, let model else { return }
@@ -181,7 +181,7 @@ struct DrawingPanel: View {
     }
 }
 
-private struct TimeBox: View {
+struct TimeBox: View {
     let value: Double, set: (Double) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool

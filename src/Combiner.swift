@@ -4,18 +4,18 @@ import AVFoundation
 /// One trimmed piece of a source video.
 struct Segment: Sendable {
     let url: URL
-    let start: Double
-    let end: Double
+    var start: Double
+    var end: Double
     var turns = 0   // extra clockwise quarter turns
     var markers: [ProjectFile.Marker] = []
     var drawings: [Drawing] = []
+    var extras = Extras()
 }
 
 enum Combiner {
-    /// Drawings are added only for export; macOS can't play them back live.
     /// Joins segments end to end. Every segment is scaled to fit the first segment's frame
     /// (aspect kept, black bars), so mixed sizes and orientations line up. Missing audio stays silent.
-    static func build(_ segments: [Segment], forExport: Bool = false) async throws -> (AVMutableComposition, AVMutableVideoComposition) {
+    static func build(_ segments: [Segment], drawn: Bool = true) async throws -> (AVMutableComposition, AVMutableVideoComposition, AVMutableAudioMix?) {
         guard !segments.isEmpty else { throw VBError(message: "Nothing to combine.") }
         let comp = AVMutableComposition()
         guard let vTrack = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
@@ -25,7 +25,7 @@ enum Combiner {
 
         struct Piece { let range: CMTimeRange; let transform: CGAffineTransform; let natural: CGSize; let size: CGSize }
         var pieces: [(Piece, AVAssetTrack, AVAssetTrack?, URL)] = []
-        var maxFPS: Float = 0
+        var maxFPS: Float = 0, step = CMTime.invalid
         var assets: [AVURLAsset] = []   // tracks only weakly reference their asset; keep them alive
         defer { _ = assets }
         for seg in segments {
@@ -35,9 +35,9 @@ enum Combiner {
                 throw VBError(message: "\(seg.url.lastPathComponent) has no video macOS can read.")
             }
             let a = try await asset.loadTracks(withMediaType: .audio).first
-            let (natural, preferred, trackRange, fps) = try await v.load(.naturalSize, .preferredTransform, .timeRange, .nominalFrameRate)
+            let (natural, preferred, trackRange, fps, frame) = try await v.load(.naturalSize, .preferredTransform, .timeRange, .nominalFrameRate, .minFrameDuration)
             let transform = preferred.concatenating(Rotation.transform(turns: seg.turns))
-            maxFPS = max(maxFPS, fps)
+            if fps > maxFPS { maxFPS = fps; step = frame }
             let wanted = TrimModel.timeRange(seg.start, seg.end)
             let range = wanted.intersection(trackRange)
             guard range.duration.seconds > 0.05 else { throw VBError(message: "\(seg.url.lastPathComponent): the trimmed range is empty.") }
@@ -49,12 +49,42 @@ enum Combiner {
         let render = CGSize(width: even(pieces[0].0.size.width), height: even(pieces[0].0.size.height))
 
         var instructions: [AVMutableVideoCompositionInstruction] = []
-        var cursor = CMTime.zero, overlays: [DrawingPainter.Overlay] = []
+        var cursor = CMTime.zero, overlays: [DrawingPainter.Overlay] = [], quiet: [(ClosedRange<Double>, Float)] = []
         for (i, (piece, v, a, _)) in pieces.enumerated() {
-            try vTrack.insertTimeRange(piece.range, of: v, at: cursor)
-            if let a {
-                let aRange = piece.range.intersection(try await a.load(.timeRange))
-                if aRange.duration.seconds > 0 { try aTrack.insertTimeRange(aRange, of: a, at: cursor + (aRange.start - piece.range.start)) }
+            let extras = segments[i].extras, sound = try await a?.load(.timeRange), first = cursor
+            func copy(_ range: CMTimeRange) throws {
+                guard range.duration > .zero else { return }
+                try vTrack.insertTimeRange(range, of: v, at: cursor)
+                if let a, let sound {
+                    let r = range.intersection(sound)
+                    if r.duration.seconds > 0 { try aTrack.insertTimeRange(r, of: a, at: cursor + (r.start - range.start)) }
+                }
+                cursor = cursor + range.duration
+            }
+            // A sliver of the frame, stretched. The sliver is far shorter than a frame, so the next frame can't get in.
+            var from = piece.range.start; let sliver = CMTime(value: 200, timescale: 1_000_000)
+            for f in extras.freezes(from: segments[i].start, to: segments[i].end) {
+                let at = min(max(from, TrimModel.timeRange(f.at, f.at + 1).start), piece.range.end - sliver), held = CMTime(seconds: f.seconds, preferredTimescale: 1_000_000)
+                try copy(CMTimeRange(start: from, end: at))
+                try vTrack.insertTimeRange(CMTimeRange(start: at, duration: sliver), of: v, at: cursor)
+                vTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: sliver), toDuration: held)
+                quiet.append((cursor.seconds...(cursor + held).seconds, 0))
+                cursor = cursor + held; from = at
+            }
+            try copy(CMTimeRange(start: from, end: piece.range.end))
+            let length = (cursor - first).seconds
+            for voice in extras.voices {
+                let at = VoiceMix.offset(voice, extras, clipStart: segments[i].start), skip = max(0, -at), lasts = min(voice.length - skip, length - max(0, at))
+                guard lasts > 0.01 else { continue }
+                let asset = AVURLAsset(url: voice.url); assets.append(asset)
+                guard FileManager.default.fileExists(atPath: voice.path), let spoken = try? await asset.loadTracks(withMediaType: .audio).first, let whole = try? await spoken.load(.timeRange) else {
+                    throw VBError(message: "Can't read the voiceover \(voice.url.lastPathComponent). Put the file back, or remove that voiceover.")
+                }
+                guard let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw VBError(message: "Could not add the voiceover.") }
+                let wanted = CMTimeRange(start: whole.start + CMTime(seconds: skip, preferredTimescale: 1_000_000), duration: CMTime(seconds: lasts, preferredTimescale: 1_000_000)).intersection(whole)
+                let begins = first.seconds + max(0, at)
+                try track.insertTimeRange(wanted, of: spoken, at: CMTime(seconds: begins, preferredTimescale: 1_000_000))
+                if extras.sound != .keep { quiet.append((begins...(begins + wanted.duration.seconds), extras.sound.volume)) }
             }
             // orient, move to origin, scale to fit, centre
             let rect = CGRect(origin: .zero, size: piece.size)
@@ -65,26 +95,26 @@ enum Combiner {
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
                 .concatenating(CGAffineTransform(translationX: (render.width - rect.width * scale) / 2,
                                                  y: (render.height - rect.height * scale) / 2))
-            let shown = CGSize(width: rect.width * scale, height: rect.height * scale), from = piece.range.start.seconds
-            overlays.append(.init(drawings: segments[i].drawings, picture: CGRect(x: (render.width - shown.width) / 2, y: (render.height - shown.height) / 2, width: shown.width, height: shown.height),
-                                  start: from, end: piece.range.end.seconds, offset: cursor.seconds - from))
+            let shown = CGSize(width: rect.width * scale, height: rect.height * scale), began = segments[i].start
+            overlays.append(.init(drawings: segments[i].drawings + extras.captionDrawings(), picture: CGRect(x: (render.width - shown.width) / 2, y: (render.height - shown.height) / 2, width: shown.width, height: shown.height), natural: piece.natural,
+                                  start: began, end: segments[i].end, offset: first.seconds - began, extras: extras))
             let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
-            layer.setTransform(t, at: cursor)
+            layer.setTransform(t, at: first)
             let ins = AVMutableVideoCompositionInstruction()
-            ins.timeRange = CMTimeRange(start: cursor, duration: piece.range.duration)
+            ins.timeRange = CMTimeRange(start: first, end: cursor)
             ins.layerInstructions = [layer]
             instructions.append(ins)
-            cursor = cursor + piece.range.duration
         }
+        let mix = AVMutableAudioMix(); mix.inputParameters = [aTrack.segments.isEmpty ? nil : VoiceMix.shape(aTrack, quiet: quiet, length: cursor.seconds)].compactMap { $0 }
         if aTrack.segments.isEmpty { comp.removeTrack(aTrack) }
 
         let vc = AVMutableVideoComposition()
         vc.renderSize = render
         let fps = maxFPS > 0 ? min(60, max(24, maxFPS)) : 30
-        vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps.rounded()))
+        vc.frameDuration = fps == maxFPS ? Rotation.step(fps, step) : CMTime(value: 1, timescale: CMTimeScale(fps.rounded()))
         vc.instructions = instructions
-        if forExport { try DrawingPainter.add(overlays, to: vc) }
-        return (comp, vc)
+        if drawn { DrawingPainter.add(overlays, to: vc) }
+        return (comp, vc, mix.inputParameters.isEmpty ? nil : mix)
     }
 
     /// Section boundaries for splitting: the trim range cut at every marker inside it.

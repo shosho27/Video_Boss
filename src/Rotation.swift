@@ -28,11 +28,14 @@ enum Rotation {
         ins.layerInstructions = [layer]
         let vc = AVMutableVideoComposition()
         vc.renderSize = CGSize(width: even(abs(rect.width)), height: even(abs(rect.height)))
-        // The video's own step, so 29.97 stays 29.97. Uneven frame rates fall back to the average.
-        let steady = fps > 0 && step.isNumeric && abs(step.seconds * Double(fps) - 1) < 0.02
-        vc.frameDuration = steady ? step : CMTime(value: 1, timescale: CMTimeScale(max(1, (fps > 0 ? fps : 30).rounded())))
+        vc.frameDuration = Self.step(fps, step)
         vc.instructions = [ins]
         return vc
+    }
+
+    /// The video's own step, so 29.97 stays 29.97. Uneven frame rates fall back to the average.
+    static func step(_ fps: Float, _ step: CMTime) -> CMTime {
+        fps > 0 && step.isNumeric && abs(step.seconds * Double(fps) - 1) < 0.02 ? step : CMTime(value: 1, timescale: CMTimeScale(max(1, (fps > 0 ? fps : 30).rounded())))
     }
 
     /// What a saved clip needs on top of the video itself; nil when it is saved as it is.
@@ -40,7 +43,8 @@ enum Rotation {
         let used = drawings.filter { $0.end > start && $0.start < end }
         guard turns != 0 || !used.isEmpty else { return nil }
         let vc = try await videoComposition(for: asset, turns: turns)
-        try DrawingPainter.add([.init(drawings: used, picture: CGRect(origin: .zero, size: vc.renderSize), start: start, end: end, offset: 0)], to: vc)
+        let natural = try await asset.loadTracks(withMediaType: .video)[0].load(.naturalSize)
+        DrawingPainter.add([.init(drawings: used, picture: CGRect(origin: .zero, size: vc.renderSize), natural: natural, start: start, end: end, offset: 0)], to: vc)
         return vc
     }
 

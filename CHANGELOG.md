@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.22.0 - 2027-01-01 (not released)
+Last planned step of bringing Shosho Video Frame Capture's features into Video Boss.
+- Freeze: holds the frame on screen for 1 to 60 seconds. Drawings on that frame stay up during the freeze, and later drawings, captions and chapters move with it.
+- Voiceover: record with the microphone while the video plays, or add an audio file. The video's own sound is lowered to 20%, muted or kept. A voiceover carries on through a freeze.
+- Captions: made from speech on the Mac, loaded from SRT or typed; top or bottom, three sizes, and can be switched off or saved as SRT.
+- All of these are in Save clip, Split, Combine, Compress MP4, GIF and projects, play in the window, and undo with ⌘Z. MP3 has the freezes and voiceovers; saved images and contact sheets have the captions.
+- New: Save GIF (12 frames a second, up to 60 seconds), Save MP3 (128, 192 or 320 kbps) and Save contact sheet (a Letter-size PDF, evenly spaced or one picture per marker).
+- MCP: new gif, mp3, contact_sheet, set_freezes, set_voiceovers, set_captions and read_captions tools, and the other jobs accept freezes, voiceovers and captions. captions_job captions a video from a finished transcribe job without sending the wording to the AI service.
+- Drawings and captions are now painted frame by frame. 1,500 captions on a 4K clip peaked at about 500 MB of memory; macOS's own method needed about 10 GB. The combined-queue preview now shows drawings and captions.
+- Tested with `Scripts/ui_checks.sh extras` and every other suite, measuring frames, sound levels and times in the saved files. Not tested: recording with a real microphone, hearing a voiceover in the window, real game footage, and a full-length game. Not yet seen by Shane.
+
 ## 0.21.0 - 2027-01-01 (not released)
 Second step of bringing Shosho Video Frame Capture's features into Video Boss.
 - Draw on the video: arrows, circles, boxes and text, in seven colors and three sizes. Drag to draw, or click to place text. Each one shows for three seconds from the frame on screen; change its times in the Draw list. Bars on the timeline show when each appears.

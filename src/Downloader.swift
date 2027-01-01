@@ -25,9 +25,9 @@ enum DownloadName {
     }
 
     /// Returns "name", or "name 2", "name 3"... when name.mp4 already exists in dir.
-    static func unique(_ base: String, in dir: URL) -> String {
+    static func unique(_ base: String, in dir: URL, ext: String = "mp4") -> String {
         var candidate = base, n = 2
-        while FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(candidate).mp4").path) {
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(candidate).\(ext)").path) {
             candidate = "\(base) \(n)"; n += 1
         }
         return candidate

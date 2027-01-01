@@ -15,7 +15,7 @@ final class MCPBridge: ObservableObject {
     /// Off until Shane turns it on in the window. Read for every request, so switching off takes effect at once.
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "mcpEnabled") }
     private static let actions = ["open_videos": "adding videos to the window", "set_timeline": "arranging the window's clips", "select_clip": "selecting a clip",
-                                  "seek": "moving the player", "preview": "showing a preview", "set_markers": "marking up a clip", "set_drawings": "drawing on a clip", "save_project": "saving a project", "open_project": "opening a project", "read_transcript": "reading a transcript's wording"]
+                                  "seek": "moving the player", "preview": "showing a preview", "set_markers": "marking up a clip", "set_drawings": "drawing on a clip", "set_freezes": "adding freezes", "set_voiceovers": "adding a voiceover", "set_captions": "adding captions", "read_captions": "reading captions", "save_project": "saving a project", "open_project": "opening a project", "read_transcript": "reading a transcript's wording"]
 
     func serve(app: AppState, log: SessionLog) async {
         do { try MCPTransport.prepare() } catch { log.add("MCP unavailable: \(error.localizedDescription)"); return }
@@ -102,7 +102,7 @@ final class MCPBridge: ObservableObject {
 
     /// Changes whenever the window's clips, order, ranges or rotation change, whoever changed them.
     private func revision(_ trim: TrimModel) -> String {
-        let text = trim.items.map { "\($0.id)|\($0.start)|\($0.end)|\($0.turns)|\($0.savedMarkers)|\($0.drawings)" }.joined(separator: "\n")
+        let text = trim.items.map { "\($0.id)|\($0.start)|\($0.end)|\($0.turns)|\($0.savedMarkers)|\($0.drawings)|\($0.extras)" }.joined(separator: "\n")
         return String(text.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 16)
     }
     private func describe(_ job: AgentJob) -> [String: Any] {
@@ -137,12 +137,30 @@ final class MCPBridge: ObservableObject {
             }
             return ["job_id": try jobs.add(name, request, agent: agent, app: source.id, subject: subject).id, "state": "queued", "next": "Poll job with this job_id."]
         }
+        /// Puts a finished transcript's wording in as captions, so it never has to pass through the agent.
+        func withCaptions(_ piece: [String: Any]) throws -> [String: Any] {
+            guard let id = piece["captions_job"] else { return piece }
+            let job = try jobs.job(id)
+            guard piece["captions"] == nil else { throw fail("Give captions or captions_job, not both.") }
+            guard job.kind == "transcribe", job.state == "done", let file = job.outputs.first(where: { $0.hasSuffix(".srt") }) else { throw fail("captions_job must be a finished transcribe job.") }
+            var out = piece; out["captions_job"] = nil
+            out["captions"] = CaptionFile.short(CaptionFile.parse(try String(contentsOfFile: file, encoding: .utf8))).map { ["start": $0.start, "end": $0.end, "text": $0.text] as [String: Any] }
+            return out
+        }
+        func clip() throws -> TrimItem {
+            let i = args["index"] as? Int ?? (trim.items.firstIndex { $0.id == trim.selectedID } ?? -1) + 1
+            guard i > 0, i <= trim.items.count, trim.items[i - 1].duration > 0 else { throw fail("Invalid index, or the clip is still loading.") }
+            return trim.items[i - 1]
+        }
+        func seen(_ empty: Bool, _ what: String) throws {
+            guard empty || args["queue_revision"] as? String == revision(trim) else { throw fail("This clip has \(what) you haven't just read, so nothing was changed. Read status, include the \(what) to keep, and pass its queue_revision.") }
+        }
         func link() throws -> String {
             guard let url = (args["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), let parts = URL(string: url),
                   ["http", "https"].contains(parts.scheme?.lowercased() ?? ""), parts.host != nil else { throw fail("url must start with http:// or https://.") }
             return url
         }
-        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "set_drawings", "open_project"].contains(name) {
+        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "set_drawings", "set_freezes", "set_voiceovers", "set_captions", "open_project"].contains(name) {
             guard !trim.busy else { throw fail("The window is busy exporting. Use export, which runs separately.") }
             app.tab = 2
         }
@@ -151,19 +169,20 @@ final class MCPBridge: ObservableObject {
             return ["version": AppInfo.version, "mcp_switch": "on", "app": source.label, "app_switch": "on", "connected": agents, "active_jobs": jobs.active.map(describe),
                     "queue_revision": revision(trim), "window_busy": trim.busy, "window_status": trim.status,
                     "selected": trim.items.firstIndex { $0.id == trim.selectedID }.map { $0 + 1 } as Any? ?? NSNull(),
-                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.savedMarkers), "drawings": Self.describe($0.drawings), "error": $0.loadError as Any? ?? NSNull()] },
+                    "clips": trim.items.map { ["path": $0.url.path, "duration": $0.duration, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.savedMarkers), "drawings": Self.describe($0.drawings), "extras": AgentJobs.describe($0.extras, captions: false), "caption_count": $0.extras.captions.count, "captions_shown": $0.extras.showCaptions, "saved_length": $0.savedLength, "error": $0.loadError as Any? ?? NSNull()] },
                     "project": trim.projectURL?.path as Any? ?? NSNull(), "unsaved_edits": trim.hasUnsavedWork,
                     "window_transcript_busy": transcript.busy]
         case "export":
             var request = args
             if args["segments"] == nil {
-                request["segments"] = try timeline(trim).map { ["path": $0.url.path, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.markers), "drawings": Self.describe($0.drawings)] as [String: Any] }
-            }
+                request["segments"] = try timeline(trim).map { ["path": $0.url.path, "start": $0.start, "end": $0.end, "turns": $0.turns, "markers": Self.describe($0.markers), "drawings": Self.describe($0.drawings)].merging(AgentJobs.describe($0.extras, captions: true)) { a, _ in a } as [String: Any] }
+            } else { request["segments"] = try (args["segments"] as? [[String: Any]] ?? []).map(withCaptions) }
             let pieces = request["segments"] as? [[String: Any]] ?? []
             let checked = try await AgentJobs.segments(pieces)
             return try start(request, checked.count == 1 ? checked[0].url.lastPathComponent : "\(checked.count) clips")
-        case "compress", "split", "frames", "find_scenes":
-            return try start(args, try await AgentJobs.segments([args])[0].url.lastPathComponent)
+        case "compress", "split", "frames", "find_scenes", "gif", "mp3", "contact_sheet":
+            let request = try withCaptions(args)
+            return try start(request, try await AgentJobs.segments([request])[0].url.lastPathComponent)
         case "download": return try start(args, URL(string: try link())?.host ?? "a link")
         case "transcribe":
             guard (args["path"] == nil) != (args["url"] == nil) else { throw fail("Give either path or url.") }
@@ -195,7 +214,7 @@ final class MCPBridge: ObservableObject {
                 }
             }
             try unchanged()
-            let segments = try await AgentJobs.segments(args["segments"] as? [[String: Any]] ?? [])
+            let segments = try await AgentJobs.segments(try (args["segments"] as? [[String: Any]] ?? []).map(withCaptions))
             try await trim.replaceTimeline(segments) { self.revision(trim) == seen }
             return ["ok": true, "queue_revision": revision(trim)]
         case "set_markers":
@@ -219,6 +238,28 @@ final class MCPBridge: ObservableObject {
             trim.select(item.id); trim.rememberDrawings(); item.drawings = list   // Shane can undo it with ⌘Z
             if let first = list.first { trim.seek(first.start) }
             return ["ok": true, "drawings": Self.describe(item.drawings), "queue_revision": revision(trim)]
+        case "set_freezes", "set_voiceovers", "set_captions":
+            let item = try clip(), new = try await AgentJobs.extras(try withCaptions(args)), inside = item.duration + 0.001
+            guard !trim.busy, trim.items.contains(where: { $0.id == item.id }) else { throw fail("The window changed meanwhile. Read status again.") }
+            var e = item.extras
+            switch name {
+            case "set_freezes":
+                try seen(e.freezes.isEmpty, "freezes"); guard new.freezes.allSatisfy({ $0.at < inside }) else { throw fail("Every freeze must be inside the video (0–\(item.duration) seconds).") }
+                e.freezes = new.freezes
+            case "set_voiceovers":
+                try seen(e.voices.isEmpty, "voiceovers"); guard new.voices.allSatisfy({ $0.start < inside }) else { throw fail("Every voiceover must start inside the video (0–\(item.duration) seconds).") }
+                e.voices = new.voices; if args["voiceover_sound"] != nil { e.sound = new.sound }
+            default:
+                guard args["captions"] != nil || args["captions_job"] != nil else { throw fail("Give captions or captions_job.") }
+                try seen(e.captions.isEmpty, "captions"); guard new.captions.allSatisfy({ $0.start < inside }) else { throw fail("Every caption must start inside the video (0–\(item.duration) seconds).") }
+                e.captions = new.captions; e.showCaptions = true
+                if args["caption_place"] != nil { e.place = new.place }; if args["caption_size"] != nil { e.size = new.size }
+            }
+            trim.select(item.id); trim.change { $0 = e }   // Shane can undo it with ⌘Z
+            return ["ok": true, "saved_length": item.savedLength, "caption_count": e.captions.count, "queue_revision": revision(trim)]
+        case "read_captions":
+            let item = try clip()
+            return ["captions": item.extras.captions.map { ["start": $0.start, "end": $0.end, "text": $0.text] as [String: Any] }, "queue_revision": revision(trim)]
         case "save_project":
             guard !trim.items.isEmpty else { throw fail("The window has no videos to save.") }
             let folder = (args["output_dir"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -253,8 +294,8 @@ final class MCPBridge: ObservableObject {
             guard let t = args["seconds"] as? Double, t.isFinite, let item = trim.selected, t >= 0, t <= item.duration else { throw fail("Invalid seek time.") }
             trim.seek(t)
         case "preview":
-            let (composition, videoComposition) = try await Combiner.build(try timeline(trim))
-            let item = AVPlayerItem(asset: composition); item.videoComposition = videoComposition
+            let (composition, videoComposition, mix) = try await Combiner.build(try timeline(trim))
+            let item = AVPlayerItem(asset: composition); item.videoComposition = videoComposition; item.audioMix = mix
             previewPlayer?.pause()
             let player = AVPlayer(playerItem: item)
             let view = AVPlayerView(); view.player = player; view.controlsStyle = .floating
@@ -271,7 +312,7 @@ final class MCPBridge: ObservableObject {
         guard !trim.items.isEmpty, trim.items.allSatisfy({ $0.duration > 0 && $0.loadError == nil && $0.length >= TrimModel.minLength }) else {
             throw VBError(message: "The window's queue is empty or still loading. Give segments instead.")
         }
-        return trim.items.map { Segment(url: $0.url, start: $0.start, end: $0.end, turns: $0.turns, markers: $0.savedMarkers, drawings: $0.drawings) }
+        return trim.items.map(\.segment)
     }
     private static func describe(_ drawings: [Drawing]) -> [[String: Any]] {
         drawings.map { d in
