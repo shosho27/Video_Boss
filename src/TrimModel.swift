@@ -12,6 +12,9 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var end: Double = 0
     @Published var thumbnails: [NSImage] = []
     @Published var markers: [Double] = []
+    @Published var markerInfo: [Double: MarkerInfo] = [:]   // color and note, for markers that have either
+    var sceneMarkers: Set<Double> = []   // the markers Find scenes added
+    var sceneScan: SceneScan?
     @Published var width = 0
     @Published var height = 0
     @Published var fps = 0.0
@@ -512,13 +515,36 @@ final class TrimModel: ObservableObject {
 
     func removeMarker(_ t: Double) {
         guard let item = selected else { return }
-        item.markers.removeAll { $0 == t }
+        item.markers.removeAll { $0 == t }; item.markerInfo[t] = nil
         status = item.markers.isEmpty ? "Markers cleared." : "\(splitCount(item)) parts"
     }
 
-    func clearMarkers() { selected?.markers = []; status = "Markers cleared." }
+    func clearMarkers() { selected?.markers = []; selected?.markerInfo = [:]; selected?.sceneMarkers = []; status = "Markers cleared." }
 
     func splitCount(_ item: TrimItem) -> Int { Combiner.splitRanges(start: item.start, end: item.end, markers: item.markers).count }
+
+    /// Scans the trim range for cuts, with the same progress bar and Cancel as a render. It saves no file.
+    func scanScenes(_ item: TrimItem, done: @escaping @MainActor ([SceneCut]) -> Void) {
+        guard let path = Tools.find("ffmpeg") else { status = "ffmpeg is missing from Video Boss. Reinstall the app."; return }
+        let start = item.start, length = item.length
+        let report = FileManager.default.temporaryDirectory.appendingPathComponent("VideoBossScenes-\(UUID().uuidString).txt")
+        progressBase = 0; progressSpan = 1
+        busy = true; progress = 0; cancelled = false; status = "Finding scenes…"
+        work = Task { [weak self] in
+            defer { try? FileManager.default.removeItem(at: report) }
+            do {
+                try await self?.runFFmpeg(path, SceneFinder.arguments(input: item.url, start: start, length: length, report: report), clipSeconds: length, output: report)
+                let cuts = SceneFinder.parse((try? String(contentsOf: report, encoding: .utf8)) ?? "", start: start)
+                self?.progress = 1; self?.busy = false
+                done(cuts)
+            } catch {
+                guard let self else { return }
+                self.busy = false
+                self.status = self.cancelled || error is CancellationError ? "Cancelled." : "Couldn't find scenes: \(error.localizedDescription)"
+                self.log?.add("Find scenes in \(item.name): \(self.status)")
+            }
+        }
+    }
 
     /// Saves one MP4 per section between markers, inside the trim range.
     func splitAtMarkers() {
@@ -556,8 +582,9 @@ final class TrimModel: ObservableObject {
 
     private var work: Task<Void, Never>?
 
+    /// In microseconds: coarser steps can land just before a frame and let one from the previous scene into the clip.
     static func timeRange(_ a: Double, _ b: Double) -> CMTimeRange {
-        CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 600), end: CMTime(seconds: b, preferredTimescale: 600))
+        CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 1_000_000), end: CMTime(seconds: b, preferredTimescale: 1_000_000))
     }
 
     /// Progress from the running step, mapped into this item's share of a batch.

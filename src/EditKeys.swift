@@ -2,7 +2,7 @@ import AVFoundation
 import AppKit
 import SwiftUI
 
-/// Editing keys for Trim & Prepare: J/K/L, I/O and the left and right arrows. Typing in a text field is left alone.
+/// Editing keys for Trim & Prepare: J/K/L, I/O, M and the left and right arrows. Typing in a text field is left alone.
 struct EditKeys: NSViewRepresentable {
     let model: TrimModel
     let active: Bool
@@ -48,13 +48,14 @@ struct EditKeys: NSViewRepresentable {
                 model.step((event.keyCode == 124 ? 1 : -1) * (held.contains(.shift) ? 10 : 1))
                 return true
             }
-            guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o"].contains(key) else { return false }
+            guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o", "m"].contains(key) else { return false }
             guard !event.isARepeat else { return true }   // holding L shouldn't race up to full speed
             switch key {
             case "j": model.shuttle(-1)
             case "k": model.player.pause()
             case "l": model.shuttle(1)
             case "i": model.markIn()
+            case "m": model.playhead = model.now; model.addMarker()
             default: model.markOut()
             }
             return true
@@ -65,7 +66,7 @@ struct EditKeys: NSViewRepresentable {
 extension TrimModel {
     static let topSpeed: Float = 8
     /// The player's own time; `playhead` can trail it by a twentieth of a second while playing.
-    private var now: Double { let t = player.currentTime().seconds; return t.isFinite ? t : playhead }
+    fileprivate var now: Double { let t = player.currentTime().seconds; return t.isFinite ? t : playhead }
 
     /// L plays forward and J backward. Pressing the same key again doubles the speed, up to 8×. Unlike Play range,
     /// this runs through the whole video, so the out point can be set later than it is now.

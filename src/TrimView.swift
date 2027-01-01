@@ -110,10 +110,52 @@ private struct ItemEditor: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
     @EnvironmentObject var app: AppState
+    @AppStorage("videoHeight") private var chosenHeight = 0.0   // 0 = fill the space the controls leave
+    @State private var heightAtDragStart: Double?
+    @State private var controlsHeight = 0.0
 
     var body: some View {
+        GeometryReader { space in
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlayerView(player: model.player).frame(height: videoHeight(in: space.size.height)).background(Color.black)
+                        resizeHandle(in: space.size.height)
+                        controls.background(GeometryReader { g in Color.clear.preference(key: ControlsHeight.self, value: g.size.height) })
+                    }.padding(10)
+                }
+                .onPreferenceChange(ControlsHeight.self) { h in Task { @MainActor in controlsHeight = h } }
+                .onChange(of: model.busy) { _, busy in   // a big video can push the progress bar out of view
+                    if busy { DispatchQueue.main.async { withAnimation { scroll.scrollTo("compress") } } }
+                }
+            }
+        }
+    }
+
+    private static let handleHeight = 16.0, smallest = 140.0
+
+    private func videoHeight(in space: Double) -> Double {
+        let most = max(Self.smallest, space - 20 - Self.handleHeight)   // the handle always stays on screen
+        return min(most, max(Self.smallest, chosenHeight > 0 ? chosenHeight : space - 20 - Self.handleHeight - controlsHeight))
+    }
+
+    private func resizeHandle(in space: Double) -> some View {
+        Capsule().fill(Color.secondary.opacity(heightAtDragStart == nil ? 0.5 : 0.9)).frame(width: 56, height: 5)
+            .frame(maxWidth: .infinity).frame(height: Self.handleHeight).contentShape(Rectangle())
+            .onHover { $0 ? NSCursor.resizeUpDown.push() : NSCursor.pop() }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { d in
+                    let from = heightAtDragStart ?? videoHeight(in: space)
+                    heightAtDragStart = from
+                    chosenHeight = min(max(Self.smallest, from + d.translation.height), max(Self.smallest, space - 20 - Self.handleHeight))
+                }
+                .onEnded { _ in heightAtDragStart = nil })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { chosenHeight = 0 })
+            .help("Drag to make the video bigger or smaller. Double-click to fit it to the window")
+    }
+
+    private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PlayerView(player: model.player).frame(minHeight: 200).background(Color.black)
             TrimStrip(item: item, model: model).frame(height: 64)
             HStack(spacing: 14) {
                 Button(model.isPlaying ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
@@ -137,13 +179,19 @@ private struct ItemEditor: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button("Add marker") { model.addMarker() }.keyboardShortcut("m", modifiers: []).disabled(item.duration == 0)
+                Button("Add marker (M)") { model.addMarker() }.disabled(item.duration == 0)
+                Menu("Find scenes") {
+                    ForEach(SceneSensitivity.allCases) { s in Button(s.label) { model.findScenes(s) } }
+                } primaryAction: { model.findScenes(.normal) }
+                    .fixedSize().disabled(model.busy || item.duration == 0)
+                    .help("Puts a marker at every cut in the trimmed range. Click the arrow for fewer or more")
                 Text(item.markers.isEmpty ? "No markers" : "\(item.markers.count) marker\(item.markers.count == 1 ? "" : "s") · \(model.splitCount(item)) parts")
                     .foregroundStyle(.secondary)
-                if !item.markers.isEmpty { Button("Clear markers") { model.clearMarkers() }.controlSize(.small) }
+                if !item.markers.isEmpty { Button("Clear") { model.clearMarkers() }.controlSize(.small) }
                 Spacer()
                 Button("Split at markers") { model.splitAtMarkers() }.disabled(model.busy || model.splitCount(item) < 2)
             }
+            if !item.markers.isEmpty { MarkerList(item: item, model: model) }
             HStack {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : item.height > 0 ? "Save clip (original \(min(item.width, item.height))p)" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
                     .help("Keeps the video's own resolution. To make it smaller, pick a size below and click Compress MP4")
@@ -154,10 +202,15 @@ private struct ItemEditor: View {
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
             }
             Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-            CompressPanel(item: item, model: model)
+            CompressPanel(item: item, model: model).id("compress")
             FramesPanel(item: item, model: model)
-        }.padding(10)
+        }
     }
+}
+
+private struct ControlsHeight: PreferenceKey {
+    static let defaultValue = 0.0
+    static func reduce(value: inout Double, nextValue: () -> Double) { value = max(value, nextValue()) }
 }
 
 /// Thumbnail strip with draggable start/end handles; dragging inside scrubs the playhead.
@@ -193,10 +246,14 @@ private struct TrimStrip: View {
                 Rectangle().fill(.white).frame(width: 2, height: h + 6).offset(x: x(model.playhead) - 1, y: -3)
                     .allowsHitTesting(false)
                 ForEach(item.markers, id: \.self) { m in
-                    Rectangle().fill(Color.cyan).frame(width: 3, height: h + 10).offset(x: x(m) - 1.5, y: -5)
-                        .help("Marker at \(TimeFormat.string(m)) — click to jump, right-click to remove")
+                    Rectangle().fill(item.info(m).color.color).frame(width: 3, height: h + 10).offset(x: x(m) - 1.5, y: -5)
+                        .help("\(item.info(m).note.isEmpty ? "Marker" : item.info(m).note) at \(TimeFormat.string(m)) — click to jump, right-click to remove")
                         .onTapGesture { model.seek(m) }
-                        .contextMenu { Button("Remove marker") { model.removeMarker(m) } }
+                        .contextMenu {
+                            ForEach(MarkerColor.allCases) { c in Button(c.rawValue) { item.setInfo(m) { $0.color = c } } }
+                            Divider()
+                            Button("Remove marker") { model.removeMarker(m) }
+                        }
                 }
                 handleView.offset(x: x(item.start) - handle, y: 0)
                     .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setStart(t(g.location.x)) })

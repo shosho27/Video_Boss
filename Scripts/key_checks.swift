@@ -31,6 +31,7 @@ import AVFoundation
         await key("l", 37, rep: true); check("holding L stays 1x", m.player.rate == 1)
         await key("l", 37); check("L again is 2x", m.player.rate == 2 && t() > a + 5 * f)
         await key("k", 40); check("K pauses", m.player.rate == 0)
+        let n = m.selected!.markers.count; await key("m", 46); check("M adds a marker at the frame on screen", m.selected!.markers.count == n + 1 && m.selected!.markers.contains { near($0, t()) })
         let b = t(); await key("o", 31); check("O keeps the frame on screen", near(m.selected!.end, b + f))
         await key("l", 37); try? await Task.sleep(nanoseconds: 400_000_000); check("L runs past the out point", m.player.rate == 1 && t() > m.selected!.end)
         let c = t(); await key("j", 38); try? await Task.sleep(nanoseconds: 500_000_000); check("J plays backward", m.player.rate == -1 && t() < c)
