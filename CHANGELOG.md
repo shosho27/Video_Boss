@@ -9,12 +9,12 @@
 - The Claude Code row offers Add to Claude Code again when it was added under the Claude app's switch, so it gets its own.
 - The progress bar, percentage and Cancel for every render in Trim & Prepare are now in the Compress MP4 box, where Shane asked for them, and the status line is under Save clip.
 - Fixed: compressing was limited to 500 MB, so no recommended size could be used on a long game. The limit is now 50,000 MB, and when a size can't be used the red text says why. The Android app keeps 500 MB.
-- Tested with `Scripts/ui_checks.sh progress` (the bar at the smallest window size, and the sizes for a two-hour 1080p clip). A real two-hour compress was not run. Not yet seen by Shane.
+- Tested with `Scripts/ui_checks.sh progress` (the bar at the smallest window size, and the sizes for a two-hour 1080p clip). Confirmed by Shane: the bar looks good. A real two-hour compress was not checked separately.
 - Tested with `Scripts/ui_checks.sh share` (11 checks). Confirmed by Shane: sharing between tabs works.
 - Tested with `Scripts/ui_checks.sh key` (25 checks that press each key on a made-up 29.97 fps video). Confirmed by Shane: the editing keys work. Not checked separately: variable-frame-rate video.
 - Tested with `Scripts/mcp_checks.py`: jobs (263 checks; the count varies with polling), guards (77) and the new apps suite (60) pass. The Claude Code, Codex, Gemini, Antigravity and Grok buttons' code was run twice for each against a throwaway home folder and left one entry. The Claude extension's files start the helper.
 - Shane installed it in the Claude app with Add to Claude, and a Claude session there read Video Boss's status.
-- Not tested: the OpenCode command (not installed here; written from its docs), and a real request from the other AI apps through the new panel. Waiting for Shane's review.
+- Not tested: the OpenCode command (not installed here; written from its docs), and a real request from the other AI apps through the new panel.
 
 ## 0.18.0 - 2026-12-23
 - GameChanger (web.gc.com) game videos. yt-dlp has no GameChanger support and the videos need a signed-in account, so a Download link on gc.com opens a GameChanger window in Video Boss. You sign in there once; the window watches the video data the page loads (each video's HLS stream link and its CloudFront access cookies) and lists the game's videos with checkboxes. Download selected hands them to yt-dlp with those cookies, one after another, named after the team and date. GameChanger Sign-in… in the Download tab opens the window; Sign out clears the stored sign-in. The cookies are blanked out of the session log.

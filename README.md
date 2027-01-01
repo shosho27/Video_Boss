@@ -125,9 +125,8 @@ see [Licenses/THIRD_PARTY_NOTICES.txt](Licenses/THIRD_PARTY_NOTICES.txt), also i
 
 ## Project notes
 
-- **Status:** every feature above has been tried and confirmed by the maintainer, except: the AI assistant panel (0.19.0) is waiting for
-  his review, a video with no captions has
-  only been tried with a clip that has no speech, and the app hasn't been tried on a Mac that never had Homebrew.
+- **Status:** every feature above has been tried and confirmed by the maintainer, except: AI apps other than Claude haven't been tried through
+  the AI assistant panel, compressing a clip of two hours or more hasn't been checked, a video with no captions has only been tried with a clip that has no speech, and the app hasn't been tried on a Mac that never had Homebrew.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version, what was tested and what was confirmed.
 - [PARITY.md](PARITY.md): features kept in step with the companion Android app,
   [Shosho-Video-Downloader-Android](https://github.com/shosho27/Shosho-Video-Downloader-Android).
