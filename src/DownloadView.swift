@@ -20,7 +20,7 @@ struct DownloadView: View {
                 Button("Download") { model.start() }.keyboardShortcut(.defaultAction).disabled(model.isRunning)
                 Button("Cancel") { model.cancel() }.disabled(!model.isRunning)
                 Spacer()
-                Button("Trim / Compress") { if let f = model.savedFile { app.sendToTrim(f) } }.disabled(model.savedFile == nil)
+                Button("Trim / Export") { if let f = model.savedFile { app.sendToTrim(f) } }.disabled(model.savedFile == nil)
                 Button("Transcribe") { if let f = model.savedFile { app.sendToTranscript(f) } }.disabled(model.savedFile == nil)
                 ShareButton(urls: model.savedFile.map { [$0] } ?? [])
                 Button("Show in Finder") { model.reveal() }.disabled(model.savedFile == nil)

@@ -44,7 +44,7 @@ extension TrimModel {
         guard items.contains(where: { $0 === item }), item.isLost else { return false }   // another project was opened meanwhile
         let was = item.url, folder = url.deletingLastPathComponent(), home = was.deletingLastPathComponent().path
         item.url = url; item.savedBookmark = nil; item.savedDuration = new.duration; item.duration = new.duration; item.start = new.start; item.end = new.end
-        item.width = new.width; item.height = new.height; item.fps = new.fps; item.videoBPS = new.videoBPS; item.loadError = nil
+        item.width = new.width; item.height = new.height; item.fps = new.fps; item.videoBPS = new.videoBPS; item.soundBPS = new.soundBPS; item.channels = new.channels; item.loadError = nil
         log?.add("\(was.path) is now \(url.path)")
         // Only what was in the same folder: the same name from elsewhere is another file.
         let moved = { (old: URL) -> URL? in

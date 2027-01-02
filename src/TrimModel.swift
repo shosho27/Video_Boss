@@ -26,6 +26,7 @@ final class TrimItem: ObservableObject, Identifiable {
     @Published var width = 0
     @Published var height = 0
     @Published var fps = 0.0
+    var soundBPS = 0.0, channels = 2     // the source's own sound; 0 channels when it has none
     @Published var videoBPS = 0.0        // the source's own video bitrate, 0 when unknown
     @Published var result: String?       // last batch outcome for this item
     @Published var resultFailed = false
@@ -81,15 +82,12 @@ final class TrimModel: ObservableObject {
     @Published var status = "Open one or more videos to trim."
     @Published var lastOutput: URL?
     @Published var lastOutputs: [URL] = []   // everything the last action saved, for Share
-    // Compress MP4
-    @Published var compressTargetMB = CompressSettings.defaultTargetMB
-    @Published var compressAuto = true
-    @Published var manualSide = 1280
-    @Published var manualFPS = ""          // blank = keep source rate
-    @Published var compressAudio = true
-    @Published var compressTier: QualityTier?    // set when a recommendation button was used
+    // Export
+    @Published var exportPreset = ExportPreset.named(UserDefaults.standard.string(forKey: "exportPreset")) ?? .sharp { didSet { if !transient { UserDefaults.standard.set(exportPreset.name, forKey: "exportPreset") } } }
+    @Published var exportChanges = ExportChanges()
+    @Published var exportOwnMB = 9.5
     private var ffmpeg: Process?
-    @Published var batchMode = false     // Save clip / Compress / Export frames act on every queued video
+    @Published var batchMode = false     // Save clip / Export / Export frames act on every queued video
     var progressBase = 0.0, progressSpan = 1.0
     // Frames PDF
     @Published var sampling = SamplingPreset.balanced.settings
@@ -176,7 +174,7 @@ final class TrimModel: ObservableObject {
             }
             let item = TrimItem(url: source.url)
             item.duration = source.duration; item.width = source.width; item.height = source.height
-            item.fps = source.fps; item.videoBPS = source.videoBPS; item.thumbnails = source.thumbnails
+            item.fps = source.fps; item.videoBPS = source.videoBPS; item.soundBPS = source.soundBPS; item.channels = source.channels; item.thumbnails = source.thumbnails
             item.start = segment.start; item.end = segment.end; item.turns = segment.turns
             item.setMarkers(segment.markers); item.drawings = segment.drawings; item.extras = segment.extras
             replacement.append(item)
@@ -228,6 +226,11 @@ final class TrimModel: ObservableObject {
             let (natural, transform, rate, bps) = try await tracks[0].load(.naturalSize, .preferredTransform, .nominalFrameRate, .estimatedDataRate)
             let oriented = CGRect(origin: .zero, size: natural).applying(transform)
             item.width = Int(abs(oriented.width).rounded()); item.height = Int(abs(oriented.height).rounded()); item.fps = Double(rate); item.videoBPS = Double(bps)
+            item.channels = 0
+            if let sound = try? await asset.loadTracks(withMediaType: .audio).first {
+                item.channels = (try? await sound.load(.formatDescriptions))?.first.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }.map(Int.init) ?? 2
+                item.soundBPS = Double((try? await sound.load(.estimatedDataRate)) ?? 0)
+            }
             if item.id == selectedID { status = "\(item.name) · \(TimeFormat.string(d))" }
             if includeThumbnails { await loadThumbnails(item) }
         } catch {
@@ -265,7 +268,7 @@ final class TrimModel: ObservableObject {
         for i in item.drawings.indices { item.drawings[i].turn(clockwise: delta > 0) }
         item.past = []; lastTune = nil
         applyPreviewRotation(item)
-        status = Rotation.label(item.turns) + ". Applies to Save clip, Split, Combine, Compress and frames."
+        status = Rotation.label(item.turns) + ". Applies to Save clip, Split, Combine, Export and frames."
         log?.add("\(item.name): \(Rotation.label(item.turns))")
     }
 
@@ -360,26 +363,27 @@ final class TrimModel: ObservableObject {
     }
 
     /// The edited clip, ready to save. A plain one comes straight from the source; freezes and voiceovers need it put together first.
-    static func session(_ s: Segment) async throws -> AVAssetExportSession {
+    static func session(_ s: Segment, prores: Bool = false) async throws -> AVAssetExportSession {
+        let kind = prores ? AVAssetExportPresetAppleProRes422LPCM : AVAssetExportPresetHighestQuality
         let problem = VBError(message: "This video can't be exported by macOS.")
         if s.extras.reshapes {
             let (comp, vc, mix) = try await Combiner.build([s])
-            guard let session = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetHighestQuality) else { throw problem }
+            guard let session = AVAssetExportSession(asset: comp, presetName: kind) else { throw problem }
             session.videoComposition = vc; session.audioMix = mix
             return session
         }
-        guard let session = AVAssetExportSession(asset: AVURLAsset(url: s.url), presetName: AVAssetExportPresetHighestQuality) else { throw problem }
+        guard let session = AVAssetExportSession(asset: AVURLAsset(url: s.url), presetName: kind) else { throw problem }
         session.timeRange = timeRange(s.start, s.end)
         session.videoComposition = try await Rotation.render(session.asset, turns: s.turns, drawings: s.extras.shown(s.drawings) + s.extras.captionDrawings(), start: s.start, end: s.end)
         return session
     }
 
     /// Renders the edited clip to a temporary video for `body`, using the first half of the progress bar.
-    func withRender(_ s: Segment, _ body: (URL) async throws -> Void) async throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("VideoBossRender-\(UUID().uuidString).mp4"), (base, span) = (progressBase, progressSpan)
+    func withRender(_ s: Segment, prores: Bool = false, _ body: (URL) async throws -> Void) async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("VideoBossRender-\(UUID().uuidString).\(prores ? "mov" : "mp4")"), (base, span) = (progressBase, progressSpan)
         defer { try? FileManager.default.removeItem(at: file); progressBase = base; progressSpan = span }
         progressSpan = span / 2
-        try await export(Self.session(s), to: file, part: 0, of: 1)
+        try await export(Self.session(s, prores: prores), to: file, part: 0, of: 1)
         progressBase = base + span / 2
         try await body(file)
     }
@@ -408,112 +412,80 @@ final class TrimModel: ObservableObject {
         }
     }
 
-    // MARK: Compress
+    // MARK: Export with a preset
 
-    func compressSettings(for item: TrimItem, tier: QualityTier? = nil) -> CompressSettings {
-        var c = CompressSettings()
-        c.targetMB = tier.map { tierMB($0, item) } ?? compressTargetMB
-        c.includeAudio = compressAudio
-        c.maxSide = manualSide
-        c.fps = Double(manualFPS.trimmingCharacters(in: .whitespaces))
-        return c
-    }
+    func exportPlan(for item: TrimItem) -> ExportPlan { .make(exportPreset, exportChanges, ownMB: exportOwnMB, for: item) }
+    func choose(_ p: ExportPreset) { exportPreset = p; exportChanges = ExportChanges() }
 
-    func tiers(for item: TrimItem) -> [QualityTier] {
-        QualityTier.available(width: item.width, height: item.height, sourceFPS: item.fps)
-    }
-
-    func tierMB(_ t: QualityTier, _ item: TrimItem) -> Double {
-        t.targetMB(width: item.width, height: item.height, sourceFPS: item.fps, clipSeconds: item.savedLength, includeAudio: compressAudio, sourceBPS: item.videoBPS)
-    }
-
-    func applyTier(_ t: QualityTier, _ item: TrimItem) {
-        compressAuto = true; compressTier = t; compressTargetMB = tierMB(t, item)
-    }
-
-    /// Keeps a chosen tier's target in step with trim and audio changes; drops it if the target was typed over.
-    func syncTier(_ item: TrimItem) {
-        guard let t = compressTier else { return }
-        compressTargetMB = tierMB(t, item)
-    }
-
-    /// The tier in effect: chosen, Auto on, and the target still equals that tier's size.
-    func activeTier(_ item: TrimItem) -> QualityTier? {
-        guard compressAuto, let t = compressTier, abs(compressTargetMB - tierMB(t, item)) < 0.05 else { return nil }
-        return t
-    }
-
-    /// The size and frame rate that will be used, plus any problem or warning.
-    /// `tier` forces a recommendation (used in batch so every video gets the chosen tier at its own size).
-    func compressSummary(for item: TrimItem, tier forced: QualityTier? = nil) -> (side: Int, fps: Double?, text: String, problem: String?) {
-        let clip = item.savedLength
-        let c = compressSettings(for: item, tier: forced)
-        let srcMax = max(item.width, item.height)
-        if let t = forced ?? activeTier(item) {
-            let f = t.effectiveFPS(sourceFPS: item.fps)
-            let keep = item.fps > 0 && abs(f - item.fps) < 0.01
-            let text = String(format: "%@: %d px long side at %@ fps, about %.1f Mbps video", t.name, t.longSide,
-                              f == f.rounded() ? String(Int(f)) : String(format: "%.1f", f), c.videoBitrate(clipSeconds: clip) / 1e6)
-            let problem = c.problem(clipSeconds: clip)
-            return (t.longSide, keep ? nil : f, problem ?? text, problem)
-        }
-        if compressAuto {
-            var auto = c; auto.fps = nil
-            if let p = auto.problem(clipSeconds: clip) { return (0, nil, p, p) }
-            let plan = AutoPlan.choose(width: item.width, height: item.height, sourceFPS: item.fps, clipSeconds: clip, settings: auto)
-            let keepFPS = item.fps > 0 && plan.fps >= min(item.fps, 30) - 0.01 && item.fps <= 30
-            var text = "Auto: " + plan.description
-            if !plan.meetsQualityTarget { text += ". The target is small for this length; trim more or raise it." }
-            return (plan.maxSide, keepFPS ? nil : plan.fps, text, nil)
-        }
-        if manualFPS.trimmingCharacters(in: .whitespaces).isEmpty == false && c.fps == nil {
-            return (0, nil, "Frame rate must be a number, or blank to keep it", "bad fps")
-        }
-        if let p = c.problem(clipSeconds: clip) { return (0, nil, p, p) }
-        let side = srcMax > 0 ? min(manualSide, srcMax) : manualSide          // never upscale
-        let fps = c.fps.map { item.fps > 0 ? min($0, item.fps) : $0 }          // never raise the frame rate
-        var text = String(format: "%d px long side, %@, about %.1f Mbps video", side,
-                          fps.map { String(format: "%g fps", $0) } ?? "source frame rate", c.videoBitrate(clipSeconds: clip) / 1e6)
-        if let w = c.qualityWarning(clipSeconds: clip) { text += ". " + w }
-        return (side, fps, text, nil)
-    }
-
-    func compress() {
+    func exportCopy() {
         guard Tools.find("ffmpeg") != nil else { status = "ffmpeg is missing from Video Boss. Reinstall the app."; return }
-        // In batch, a chosen recommendation applies to each video at that video's own size.
-        let tier = selected.flatMap { activeTier($0) }
-        dispatch(label: "Compressing", verb: "Compress") { [unowned self] item in try self.compressJob(item, tier: tier) }
+        dispatch(label: "Exporting \(exportPreset.name)", verb: "Export") { [unowned self] item in try self.exportJob(item) }
     }
 
-    private func compressJob(_ item: TrimItem, tier wanted: QualityTier?) throws -> Job {
+    private func exportJob(_ item: TrimItem) throws -> Job {
         guard let ffmpegPath = Tools.find("ffmpeg") else { throw VBError(message: "ffmpeg not found.") }
-        // Never upscale: a video smaller than the chosen tier gets its largest tier that fits.
-        let tier = wanted.map { w in tiers(for: item).last(where: { $0.longSide <= w.longSide }) ?? tiers(for: item)[0] }
-        let summary = compressSummary(for: item, tier: tier)
-        if let p = summary.problem { throw VBError(message: p) }
-        let clip = item.savedLength
-        let settings = compressSettings(for: item, tier: tier)
-        let dir = folder(for: item.url)
-        let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " compressed", in: dir) + ".mp4")
+        let plan = exportPlan(for: item), preset = plan.preset
+        if let p = plan.problem { throw VBError(message: p) }
+        let clip = item.savedLength, dir = folder(for: item.url)
+        if let room = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity, plan.bytes * 1.1 > Double(room) {
+            throw VBError(message: "This needs about \(ByteCountFormatter.string(fromByteCount: Int64(plan.bytes), countStyle: .file)), and the disk has \(ByteCountFormatter.string(fromByteCount: Int64(room), countStyle: .file)) free.")
+        }
+        var tag = preset.name; if preset == .ownSize { tag = String(format: "%g MB", exportOwnMB) }
+        let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " " + tag, in: dir) + "." + preset.ext)
         let source = item.url, start = item.start, turns = item.turns, drawings = item.overlays, shown = Self.shown(item)
-        let segment = item.segment, render = item.extras.reshapes || item.overlays.count > 100 || item.overlays.contains(where: \.moves)   // ffmpeg can only show a drawing or not
-        let target = settings.targetMB, chapters = chapters([item])
-        log?.add("Compress \(item.name) to \(String(format: "%.1f", target)) MB: \(summary.text)")
+        // ffmpeg can only show a drawing or not, and would draw on ProRes with less color
+        let segment = item.segment, render = item.extras.reshapes || item.overlays.count > 100 || item.overlays.contains(where: \.moves) || (preset.isProRes && !item.overlays.isEmpty)
+        let chapters = preset.isProRes ? [] : chapters([item])
+        log?.add("Export \(item.name) as \(preset.name): \(plan.text)")
         return { [weak self] in
-            func compress(_ input: URL, from: Double, turns: Int, _ drawn: [DrawingPainter.Patch]) async throws {
-                let args = CompressCommand.arguments(input: input, output: out, start: from, clipSeconds: clip, maxSide: summary.side, fps: summary.fps,
-                                                     bitrate: settings.videoBitrate(clipSeconds: clip), includeAudio: settings.includeAudio, turns: turns, drawings: drawn, shown: shown)
-                try await self?.runFFmpeg(ffmpegPath, args, clipSeconds: clip, output: out)
-            }
-            let patches = FileManager.default.temporaryDirectory.appendingPathComponent("VideoBossDrawings-\(UUID().uuidString)", isDirectory: true)
+            let patches = FileManager.default.temporaryDirectory.appendingPathComponent("VideoBossDrawings-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: patches) }
-            if !drawings.isEmpty { try FileManager.default.createDirectory(at: patches, withIntermediateDirectories: true) }
-            if render { try await self?.withRender(segment) { try await compress($0, from: 0, turns: 0, []) } }
-            else { try await compress(source, from: start, turns: turns, try DrawingPainter.patches(drawings, size: shown, start: start, end: start + clip, folder: patches)) }
+            try FileManager.default.createDirectory(at: patches, withIntermediateDirectories: true)
+            func encode(_ c: ExportCommand) async throws { try await self?.encode(c, with: ffmpegPath, to: out, work: patches) }
+            if render { try await self?.withRender(segment, prores: preset.isProRes) { try await encode(ExportCommand(plan: plan, input: $0, start: 0, seconds: clip)) } }
+            else { try await encode(ExportCommand(plan: plan, input: source, start: start, seconds: clip, turns: turns, drawings: try DrawingPainter.patches(drawings, size: shown, start: start, end: start + clip, folder: patches), shown: shown)) }
             await self?.addChapters(chapters, to: out)
-            let bytes = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? 0
-            self?.log?.add(String(format: "Compressed size %.2f MB (target %.1f MB)", Double(bytes) / 1_048_576, target))
+            self?.log?.add("Saved \(out.lastPathComponent), \(ByteCountFormatter.string(fromByteCount: Int64(Self.bytes(out)), countStyle: .file))")
             return [out]
+        }
+    }
+    private static func bytes(_ u: URL) -> Int { (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0 }
+
+    private func encode(_ c: ExportCommand, with path: String, to out: URL, work: URL) async throws {
+        let (base, span) = (progressBase, progressSpan); defer { progressBase = base; progressSpan = span }
+        func part(_ from: Double, _ share: Double) { progressBase = base + span * from; progressSpan = span * share }
+        switch c.plan.rate {
+        case .prores: try await runFFmpeg(path, c.arguments(to: out.path), clipSeconds: c.seconds, output: out)
+        case .quality(let wanted):
+            var quality = wanted, done = 0.0; let most = c.plan.most
+            // A source that is already squeezed has no more detail to keep. A look at a few moments tells how far to go.
+            if most > 0, c.plan.video > most * 0.15 {
+                let each = min(c.seconds, c.plan.width * c.plan.height > 2_100_000 ? 2 : 4), n = max(1, min(4, Int(c.seconds / each))), tries = 4; var before: (q: Double, rate: Double)?; done = 0.12
+                for k in 0..<tries {
+                    var size = 0
+                    for i in 0..<n {
+                        part(done * Double(k * n + i) / Double(tries * n), done / Double(tries * n)); let file = work.appendingPathComponent("look\(i).mp4")
+                        try await runFFmpeg(path, c.arguments(to: file.path, quality: quality, sample: ((c.seconds - each) * (Double(i) + 0.5) / Double(n), each)), clipSeconds: each, output: file)
+                        size += Self.bytes(file); try? FileManager.default.removeItem(at: file)
+                    }
+                    let rate = Double(size * 8) / (Double(n) * each), over = log2(rate / most); if over <= 0.03 { break }
+                    var step = 6 * over; if let b = before, b.rate > rate { step = over * (quality - b.q) / log2(b.rate / rate) }   // how this video really responds
+                    before = (quality, rate); quality = min(wanted + 18, quality + max(0.5, min(12, step * 1.05)))
+                }
+                if quality > wanted { log?.add(String(format: "The source has %.1f Mbps, so quality %.1f is enough", most / 1e6, quality)) }
+            }
+            part(done, 1 - done); try await runFFmpeg(path, c.arguments(to: out.path, quality: quality), clipSeconds: c.seconds, output: out)
+        case .size(let limit):
+            let stats = work.appendingPathComponent("pass"), two = c.plan.twoPass; var bitrate = c.plan.video
+            if two { part(0, 0.4); try await runFFmpeg(path, c.arguments(to: "", pass: 1, stats: stats), clipSeconds: c.seconds, output: out) }
+            for attempt in 0..<4 {   // it has to fit, so one that came out too big is made again
+                part(two ? 0.4 : 0, two ? 0.6 : 1); try await runFFmpeg(path, c.arguments(to: out.path, pass: two ? 2 : 0, stats: stats, bitrate: bitrate), clipSeconds: c.seconds, output: out)
+                let got = Double(Self.bytes(out)) + 15_000; if got <= limit { return }
+                let sound = Double(c.plan.sound * 1000), now = got * 8 / c.seconds - sound, want = limit * 8 / c.seconds * 0.98 - sound
+                guard attempt < 3, now > 0, want > 20_000 else { break }
+                log?.add("A little over the limit, so making it again"); bitrate *= min(0.97, want / now)
+            }
+            try? FileManager.default.removeItem(at: out); throw VBError(message: String(format: "This clip doesn't fit in %g MB. Trim more or raise the size.", limit / 1_000_000))
         }
     }
 
@@ -773,7 +745,7 @@ final class TrimModel: ObservableObject {
     func export(_ session: AVAssetExportSession, to out: URL, part: Int, of total: Int) async throws {
         if cancelled { throw CancellationError() }
         session.outputURL = out
-        session.outputFileType = .mp4
+        session.outputFileType = out.pathExtension == "mov" ? .mov : .mp4
         session.shouldOptimizeForNetworkUse = true
         exportSession = session
         let poll = Task { @MainActor [weak self] in

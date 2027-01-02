@@ -74,7 +74,7 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
         }
         item.drawings = [make(.arrow, Motion(seconds: 0.8), Motion(style: .slide, side: .bottom, seconds: 0.5)), make(.text, Motion(style: .overshoot, side: .left, seconds: 0.8), Motion(style: .fade, seconds: 0.5))]
         let times = [0.5, 1.1, 1.3, 1.5, 1.7, 2.2, 2.6, 2.8, 2.95, 3.2]
-        t.saveClip(); await idle(); await matches("Save clip", t.lastOutput!, times); t.compress(); await idle(); await matches("Compress MP4", t.lastOutput!, times)
+        t.saveClip(); await idle(); await matches("Save clip", t.lastOutput!, times); t.exportCopy(); await idle(); await matches("Export", t.lastOutput!, times)
         item.start = 1.5; t.saveClip(); await idle(); await matches("a clip that starts halfway in", t.lastOutput!, [0.05, 0.25, 1.2, 1.4], clip: 1.5); item.start = 0
         item.extras.freezes = [Freeze(at: 1, seconds: 3)]; for i in 0...1 { item.drawings[i].end = 1 + Drawing.held }
         let long = [0.9, 1.1, 1.4, 1.7, 2.5, 3.7, 3.9, 4.1]; t.saveClip(); await idle(); await matches("during a freeze", t.lastOutput!, long)
@@ -111,6 +111,7 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
         w.firstResponder?.undoManager?.undo(); await wait(0.1);   /* what the Edit menu does */ check("⌘Z while typing undoes typing", box() != nil && words() != "jm\nl", [words()]); await key(0, "x")
         await key(53, "\u{1b}"); check("Esc closes it", box() == nil && !(w.firstResponder is NSText) && !item.drawings.isEmpty); let after = words()
         check("one undo for all of it", item.past.count == steps + 1 && t.undoDrawing() && words() == "Help side", (after, words(), item.past.count - steps))
+        canvas().enclosingScrollView?.documentView?.scroll(.zero); await wait(0.1)   // rendering scrolled to the progress bar
         await click(spot(0.5, 0.5), times: 2); await key(0, "a"); await click(spot(0.05, 0.05)); check("a click elsewhere keeps the words", box() == nil && words() == "a", words())
         await click(spot(0.5, 0.5), times: 2); await key(51, "\u{7f}"); await click(spot(0.05, 0.05)); check("left empty, it goes", item.drawings.isEmpty); _ = t.undoDrawing(); check("and undo brings it back with its words", words() == "a", words())
         await click(spot(0.5, 0.5), times: 2); let typing = box() != nil; t.togglePlay(); await wait(0.4); check("playing closes it", typing && box() == nil); t.stopPlayback()

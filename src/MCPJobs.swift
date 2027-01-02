@@ -167,16 +167,20 @@ final class AgentJobs: ObservableObject {
             switch job.kind {
             case "export": if model.items.count == 1 { model.saveClip() } else { model.combine() }
             case "compress":
+                guard ["preset", "target_mb", "quality"].filter({ a[$0] != nil }).count <= 1 else { throw VBError(message: "Give only one of preset, target_mb and quality.") }
                 if let target = a["target_mb"] as? Double {
                     guard target.isFinite, target > 0 else { throw VBError(message: "target_mb must be more than 0.") }
-                    model.compressTargetMB = target
-                } else {
-                    let wanted: QualityTier = ["Small": .small, "Sharp": .sharp][a["quality"] as? String ?? ""] ?? .good
-                    let fits = model.tiers(for: item)
-                    guard let tier = fits.last(where: { $0.longSide <= wanted.longSide }) ?? fits.first else { throw VBError(message: "This video can't be compressed by quality. Give target_mb.") }
-                    model.applyTier(tier, item)
+                    model.choose(.ownSize); model.exportOwnMB = target
+                } else if let name = a["preset"] as? String {
+                    guard let p = ExportPreset.named(name), p != .ownSize else { throw VBError(message: "There is no preset called \(name).") }
+                    model.choose(p)
+                } else { model.choose(["Small": .small, "Sharp": .sharp][a["quality"] as? String ?? ""] ?? .good) }
+                if let n = a["passes"] as? Int {
+                    guard model.exportPreset.limitMB != nil, n == 1 || n == 2 else { throw VBError(message: "passes must be 1 or 2, and goes with target_mb or an Under preset.") }
+                    model.exportChanges.twoPass = n == 2
                 }
-                model.compress()
+                if let plan = model.exportPlan(for: item).problem { throw VBError(message: plan) }
+                model.exportCopy()
             case "split":
                 let times = (a["at"] as? [Any] ?? []).compactMap { $0 as? Double }
                 guard !times.isEmpty, times.allSatisfy({ $0 > item.start && $0 < item.end }) else { throw VBError(message: "Every split time must be inside the range \(item.start)–\(item.end) seconds.") }

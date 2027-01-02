@@ -37,3 +37,4 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Mac 0.28.0, not on Android: drawings animate in and out; typing text right on the video.
 - [ ] Mac 0.29.0, not on Android: razor, taking pieces out with or without a gap.
 - [ ] Mac 0.30.0, not on Android: projects ask where a missing video is.
+- [ ] Mac 0.31.0, not on Android: Export presets instead of Compress (HQ, 4K HEVC, uploads, 10 and 25 MB, ProRes), one or two passes, web optimized files with chapters. Android keeps Compress.

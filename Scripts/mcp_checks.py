@@ -113,6 +113,7 @@ def jobs():
     ids = {"export": c.ok("export", segments=[{"path": a, "start": 0, "end": 1}, {"path": b, "start": 1, "end": 2.5}]),
            "split": d.ok("split", path=a, at=[2, 4]), "frames": c.ok("frames", path=b, per_second=1, format="JPEG"),
            "compress": d.ok("compress", path=b, target_mb=1), "good": c.ok("compress", path=big, start=0, end=5, quality="Small"),
+           "prores": d.ok("compress", path=b, preset="ProRes LT"), "upload": c.ok("compress", path=b, preset="Upload 1080p"), "once": d.ok("compress", path=big, end=20, preset="Under 10 MB", passes=1),
            "whole": d.ok("export", segments=[{"path": b, "turns": 1}]), "words": c.ok("transcribe", path=a)}
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *_): pass
@@ -124,6 +125,11 @@ def jobs():
     check("split parts", [round(probe(p)[0]) for p in r["split"]["outputs"]] == [2, 2, 2], r["split"])
     check("frames", len(list(Path(r["frames"]["outputs"][0]).glob("*.jp*g"))) == 4, r["frames"])
     check("compressed under target", os.path.getsize(r["compress"]["outputs"][0]) <= 1048576)
+    check("presets", r["prores"]["outputs"][0].endswith("ProRes LT.mov") and probe(r["upload"]["outputs"][0])[1] == (640, 360) and os.path.getsize(r["once"]["outputs"][0]) <= 10_000_000, [r[k]["outputs"] for k in ("prores", "upload", "once")])
+    listed = next(t for t in c.ask("tools/list")["tools"] if t["name"] == "compress")["inputSchema"]["properties"]["preset"]["enum"]
+    source = (Path(__file__).parent.parent / "src/ExportPresets.swift").read_text(); named = re.findall(r'ExportPreset\(name: "([^"]+)"', source)
+    check("every preset in the window is offered", set(listed) == set(named) - {"Your own size"}, (listed, named))
+    check("two ways at once are refused", "only one" in json.dumps(c.wait(c.ok("compress", path=b, preset="ProRes LT", target_mb=2)["job_id"], "failed")))
     check("quality size", max(probe(r["good"]["outputs"][0])[1]) == 854, probe(r["good"]["outputs"][0]))
     check("rotation, and end defaults to full length", probe(r["whole"]["outputs"][0])[1] == (360, 640) and abs(probe(r["whole"]["outputs"][0])[0] - 4) < 0.2)
     check("download", abs(probe(r["download"]["outputs"][0])[0] - 4) < 0.2)

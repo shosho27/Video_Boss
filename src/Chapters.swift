@@ -71,7 +71,11 @@ extension TrimModel {
     /// Adds chapters to a video that was just saved. If that fails, the video is kept without them.
     func addChapters(_ chapters: [Chapter], to video: URL) async {
         guard !chapters.isEmpty else { return }
-        do { try await Chapters.add(chapters, to: video); log?.add("Added \(chapters.count) chapters to \(video.lastPathComponent)") }
+        do {
+            try await Chapters.add(chapters, to: video)
+            // That put the index at the end
+            do { try await Task.detached { try WebOptimize.apply(video) }.value } catch { log?.add("\(video.lastPathComponent) isn't web optimized: \(error.localizedDescription)") }
+            log?.add("Added \(chapters.count) chapters to \(video.lastPathComponent)") }
         catch { log?.add("Saved \(video.lastPathComponent) without chapters: \(error.localizedDescription)") }
     }
 }

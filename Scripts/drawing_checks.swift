@@ -102,7 +102,7 @@ import AVFoundation
         item.extras.still = true   // whole from the first frame to the last; animation_checks covers the rest
         t.saveClip(); while t.busy { await wait(0.05) }; var there: [Double] = []; for s in [1.9, 2.05, 3.5, 4.95, 5.1, 6] { let got = await frame(t.lastOutput!, s); let c = compare(got, item.drawings, 2); there.append(c.drawn > 0.01 && c.wrong < c.drawn / 2 ? 1 : 0) }
         check("in the saved file they leave as the video moves on", there == [0, 1, 1, 1, 0, 0], there)
-        t.compress(); while t.busy { await wait(0.05) }; there = []; for s in [1.9, 2.1, 4.9, 5.15] { let got = await frame(t.lastOutput!, s); let c = compare(got, item.drawings, 2); there.append(c.wrong < c.drawn / 2 ? 1 : 0) }; check("in Compress MP4 too", there == [0, 1, 1, 0], there)
+        t.exportCopy(); while t.busy { await wait(0.05) }; there = []; for s in [1.9, 2.1, 4.9, 5.15] { let got = await frame(t.lastOutput!, s); let c = compare(got, item.drawings, 2); there.append(c.wrong < c.drawn / 2 ? 1 : 0) }; check("in Export too", there == [0, 1, 1, 0], there)
         // In the window, also when the click lands while it plays
         let had = item.drawings.count; t.seek(1.5); await wait(0.3); t.togglePlay(); while t.frozen == nil { await wait(0.02) }; let up = item.drawings.filter { $0.shows(at: t.playhead) }.count; while t.frozen != nil { await wait(0.02) }; await wait(0.2)
         check("playing shows them during the freeze only", up == had && item.drawings.allSatisfy { !$0.shows(at: t.playhead) } && t.isPlaying, (up, t.playhead))
@@ -119,7 +119,7 @@ import AVFoundation
         item.drawings = d; item.start = 1; item.end = 6; let times = [0.9, 1.1, 2.5, 2.9, 3.1]
         t.saveClip(); await idle(); await video("Save clip", t.lastOutput!, d, times, offset: 1)
         let fps = try! await AVURLAsset(url: t.lastOutput!).loadTracks(withMediaType: .video)[0].load(.nominalFrameRate); check("keeps its frame rate", abs(fps - 29.97) < 0.02, fps)
-        t.compress(); await idle(); await video("Compress MP4", t.lastOutput!, d, times, offset: 1)
+        t.exportCopy(); await idle(); await video("Export", t.lastOutput!, d, times, offset: 1)
         item.markers = [3]; t.splitAtMarkers(); await idle(); let parts = t.lastOutputs
         check("split makes two", parts.count == 2); await video("Split, first part", parts[0], d, [0.5, 1.5], offset: 1); await video("Split, second part", parts[1], d, [0.5, 1.5], offset: 3); item.markers = []
         t.seek(3); await wait(0.2); t.saveFrame(); await idle()
@@ -128,13 +128,13 @@ import AVFoundation
         let stills = try! FileManager.default.contentsOfDirectory(at: t.lastOutput!, includingPropertiesForKeys: nil).sorted { $0.path < $1.path }; var right = stills.count == 5
         for (i, s) in stills.enumerated() { c = compare(NSImage(contentsOf: s)!.cgImage(forProposedRect: nil, context: nil, hints: nil)!, d, 1 + Double(i)); right = right && c.wrong < 0.003 }; check("Export frames", right, stills.count)
         t.rotate(1); await wait(0.3); d = item.drawings; check("rotating carries drawings along", near(d[0].x1, 0.9) && near(d[0].y1, 0.1), d[0])
-        t.saveClip(); await idle(); await video("rotated Save clip", t.lastOutput!, d, times, offset: 1); t.compress(); await idle(); await video("rotated Compress MP4", t.lastOutput!, d, times, offset: 1); t.rotate(-1); d = item.drawings
+        t.saveClip(); await idle(); await video("rotated Save clip", t.lastOutput!, d, times, offset: 1); t.exportCopy(); await idle(); await video("rotated Export", t.lastOutput!, d, times, offset: 1); t.rotate(-1); d = item.drawings
         check("rotating back returns them", near(d[0].x1, 0.1) && near(d[0].y1, 0.1))
         // Second clip is a tall video inside a wide frame: its drawings belong on its own picture, not the black bars.
         try! await t.replaceTimeline([Segment(url: hd, start: 1, end: 3, drawings: d), Segment(url: tall, start: 1, end: 5, drawings: d)]); t.combine(); await idle()
         await video("Combine, first clip", t.lastOutput!, d, [0.5, 1.5], offset: 1); await video("Combine, a tall second clip", t.lastOutput!, d, [2.5, 3.5, 4.5, 5.5], offset: -1, picture: CGRect(x: 437, y: 0, width: 405, height: 720))
         let seen = NSBitmapImageRep(cgImage: await frame(t.lastOutput!, 3.5)); try! seen.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + ".tall.png"))
-        let left = try! FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("VideoBossDrawings") && !old.contains($0) }; check("no working files left behind", left.isEmpty, left)
+        let left = try! FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("VideoBossDrawings-\(ProcessInfo.processInfo.processIdentifier)-") && !old.contains($0)   /* suites share this folder */ }; check("no working files left behind", left.isEmpty, left)
         let file = dir.appendingPathComponent("P.videoboss"); try! t.save(to: file); let m = TrimModel(); try! await m.openProject(at: file)
         @MainActor func bare(_ x: [Drawing]) -> [Drawing] { x.map { var y = $0; y.id = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!; return y } }
         check("projects keep drawings", m.items.map { bare($0.drawings) } == [bare(d), bare(d)] && !m.hasUnsavedWork); m.items[0].drawings.removeLast(); check("removing one is a change", m.hasUnsavedWork)

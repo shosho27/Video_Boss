@@ -101,7 +101,7 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
         t.seek(4.6); await wait(0.3); t.togglePlay(); while t.frozen == nil { await wait(0.02) }; await wait(0.3); let shot = cv.bitmapImageRepForCachingDisplay(in: cv.bounds)!; cv.cacheDisplay(in: cv.bounds, to: shot); let px = shot.colorAt(x: Int((cv.picture.minX + cv.picture.width / 5) * Double(shot.pixelsWide) / cv.bounds.width), y: shot.pixelsHigh / 2)
         check("the preview has it during the freeze", (px?.alphaComponent ?? 0) > 0.9 && (px?.redComponent ?? 0) > 0.8 && (px?.greenComponent ?? 1) < 0.4, px as Any); t.stopPlayback()
         t.saveClip(); while t.busy { await wait(0.05) }; var got = await seen(t.lastOutput!); check("and the saved clip", got == when, got)
-        t.compress(); while t.busy { await wait(0.05) }; got = await seen(t.lastOutput!); check("and Compress MP4", got == when, got)
+        t.exportCopy(); while t.busy { await wait(0.05) }; got = await seen(t.lastOutput!); check("and Export", got == when, got)
         (item.drawings, item.extras) = kept; t.selectedDrawing = nil; cv.enclosingScrollView?.documentView?.scroll(.zero); await wait(0.3)
         // Floating
         let p1 = panel()!, grip = { (p: NSRect) in NSPoint(x: p.minX + 150, y: p.maxY - 17) }; await drag(grip(p1), NSPoint(x: grip(p1).x - 300, y: grip(p1).y - 60)); let p2 = panel()!

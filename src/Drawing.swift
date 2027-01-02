@@ -223,7 +223,7 @@ enum DrawingPainter {
     struct Patch { let file: URL, x: Int, y: Int, start: Double, end: Double }
     static func patches(_ drawings: [Drawing], size: CGSize, start: Double, end: Double, folder: URL) throws -> [Patch] {
         let used = drawings.filter { $0.end > start && $0.start < end }
-        guard used.count <= 200 else { throw VBError(message: "Compress MP4 can hold up to 200 drawings in one clip; this one has \(used.count). Save the clip first, then compress that.") }
+        guard used.count <= 200 else { throw VBError(message: "Export can hold up to 200 drawings in one clip; this one has \(used.count). Save the clip first, then export that.") }
         return try used.enumerated().compactMap { i, d in
             guard let (image, at) = try image(d, size: size) else { return nil }
             let file = folder.appendingPathComponent("\(i).png")

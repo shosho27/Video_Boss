@@ -70,7 +70,7 @@ cloud service, nothing to install besides the app.
   the picture, at the top or bottom; turn **Show captions** off to leave them out. They can be saved as SRT.
 - **GIF, MP3 and contact sheet:** a looping GIF of up to 60 seconds, the clip's sound as MP3, or a printable PDF of pictures with
   their times, evenly spaced or one per marker with its note.
-- **Chapters:** markers become chapters, titled with their notes, in videos made with Save clip, Compress MP4 and Combine.
+- **Chapters:** markers become chapters, titled with their notes, in videos made with Save clip, Export (as MP4) and Combine.
 - **Projects:** save your videos, trims, markers, notes, cuts, drawings, freezes, voiceovers and captions to a `.videoboss` file from the **Project** menu (⌘S) and carry on
   later. **Save Project As…** (⇧⌘S) saves a copy under another name and carries on in it. Closing the window or quitting with unsaved edits asks first.
   **File → Open Recent** has your last ten.
@@ -80,12 +80,20 @@ cloud service, nothing to install besides the app.
 - **Resize the video** by dragging the handle under it. Double-click the handle to fit it to the window.
 - **Combine** several videos (each trimmed) into one, in the order you set.
 - **Split at markers** into one file per section.
-- **Compress** to a target size, with Small (480p) / Good (720p) / Sharp (1080p) suggestions sized for the trim.
+- **Export** with a preset; the line under the menu shows the resolution, format and about how big the file gets:
+  - **Everyday:** Small 480p, Good 720p, Sharp 1080p. **High quality:** HQ 720p, HQ 1080p, 4K HEVC.
+  - **YouTube and Vimeo:** Upload 720p, 1080p and 4K, up to 60 fps.
+  - **Size limit:** Under 10 MB, Under 25 MB or your own size. The resolution and frame rate follow from the length. Two passes give the best picture for
+    the size; one pass is quicker.
+  - **Editing in Premiere:** ProRes 422, LT and Proxy, as .mov with uncompressed sound. These files are big and have no chapters.
+
+  **Customize** changes the longest side, frame rate, quality, passes or sound. Nothing is ever made larger than the video itself, and every edit goes along.
+- Every MP4 is **web optimized**: it starts playing online before it has fully loaded.
 - **Export frames** as PNG or JPEG images, or save the frame under the playhead at full quality.
-- **Batch:** run Save clip, Compress or Export frames on every queued video, each with its own trim.
+- **Batch:** run Save clip, Export or Export frames on every queued video, each with its own trim.
 
 **Between tabs**
-- A video you downloaded or have open can go straight to another tab: **Trim / Compress** and **Transcribe** send it
+- A video you downloaded or have open can go straight to another tab: **Trim / Export** and **Transcribe** send it
   across, and **From another tab** in Transcript and Trim & Prepare lists this session's downloads, open videos and saved
   clips. Transcribe in Trim & Prepare sends the whole video; for just a part, save the clip and pick that.
 
@@ -110,7 +118,7 @@ click **AI assistant…** at the top of the window. The Claude app, Claude Code 
 The switches keep apps apart for you; they aren't passwords. Apps are told apart by the `app=` part of the command, or by
 name if you connected one before 0.19.0. Phones and websites can't connect, because the server runs only on your Mac.
 
-Agents can export, compress, split, find scenes, save frames, make GIFs, MP3s and contact sheets, download and transcribe. They can set markers, drawings, freezes, voiceovers and captions, and save or open projects. Only you can record with the microphone. Each request is a **job** with its own ID:
+Agents can export, save with any Export preset, split, find scenes, save frames, make GIFs, MP3s and contact sheets, download and transcribe. They can set markers, drawings, freezes, voiceovers and captions, and save or open projects. Only you can record with the microphone. Each request is a **job** with its own ID:
 it runs apart from the window, saves into its own new folder (default `~/Movies/Video Boss`) and never overwrites a
 file, so several agents can work at once. Agents can also show you an edit in the window, but can't replace a queue
 that changed since they read it. Turning MCP off, or closing Video Boss, stops their jobs.

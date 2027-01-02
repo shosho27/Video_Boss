@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.31.0 - 2027-01-02 (not released)
+One Export box with presets instead of Compress MP4, asked for by Shane.
+- Presets: Small 480p, Good 720p, Sharp 1080p; HQ 720p, HQ 1080p, 4K HEVC; Upload 720p, 1080p and 4K for YouTube and Vimeo; Under 10 MB, Under 25 MB or your own size; ProRes 422, LT and Proxy for Premiere. The last one used is remembered.
+- The line under the menu shows the resolution, frame rate, format and about how big the file gets. Customize has the longest side, frame rate, quality, passes and sound.
+- Quality presets keep the quality the same and let the size follow, where Compress aimed for a size. They also use a slower, better encoder setting, so exports take longer. On four pieces of a real game, 720p at this setting scored 95 of 100 for likeness to the source, against 91.5 before, in files about a fifth bigger.
+- A video that is already heavily compressed isn't made bigger by the everyday presets: Export first tries a few moments of it and adjusts.
+- Size limits use two passes, or one if you want it quicker. A file that comes out over the limit is made again. MB now means 1,000,000 bytes, as in Finder.
+- Sound is stereo, up to 320 kbps for uploads. Compress made it mono at 64.
+- Fixed: a video with chapters wasn't web optimized, because adding chapters moved its index to the end. Every MP4 now starts playing online before it has loaded, chapters or not.
+- MCP: `compress` takes `preset` and `passes`; `target_mb` and `quality` work as before.
+- HandBrake's presets were the example; the settings and code are our own.
+- New `Scripts/ui_checks.sh export` saves with every preset and reads the files back. Not tested: a whole two-hour game, importing the ProRes files in Premiere, and real uploads. Not yet seen by Shane.
+
 ## 0.30.1 - 2027-01-02 (not released)
 Two things Shane ran into on the timeline.
 - Playing with J and L stops on freezes at every speed, forward and backward. Before, only normal speed did. The freeze goes by as fast as the rest: 3 seconds take 1.5 at 2×.

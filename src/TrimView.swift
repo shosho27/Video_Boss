@@ -83,7 +83,7 @@ struct TrimView: View {
                 Text("Or drop videos here.").font(.caption).foregroundStyle(.secondary)
             } else if model.items.count >= 2 {
                 Toggle("Apply to all \(model.items.count) videos", isOn: $model.batchMode).disabled(model.busy)
-                    .help("Save clip, Compress and Export frames run on every queued video, one after another, each with its own trim")
+                    .help("Save clip, Export and Export frames run on every queued video, one after another, each with its own trim")
                 Button("Combine all (\(model.items.count))") { model.combine() }
                     .disabled(model.busy).frame(maxWidth: .infinity)
                 Text("Joins the videos in this order, each trimmed. Drag to reorder.")
@@ -149,7 +149,7 @@ private struct ItemEditor: View {
                 }
                 .onPreferenceChange(ControlsHeight.self) { h in Task { @MainActor in controlsHeight = h } }
                 .onChange(of: model.busy) { _, busy in   // a big video can push the progress bar out of view
-                    if busy { DispatchQueue.main.async { withAnimation { scroll.scrollTo("compress") } } }
+                    if busy { DispatchQueue.main.async { withAnimation { scroll.scrollTo("export") } } }
                 }
             }
         }
@@ -181,7 +181,7 @@ private struct ItemEditor: View {
             TimelineTools(item: item, model: model)
             EditTimeline(item: item, model: model)
                 .onChange(of: item.extras.freezes) { item.lookAt(item.viewStart) }
-                .onChange(of: item.extras.removed) { item.lookAt(item.viewStart); model.syncTier(item) }
+                .onChange(of: item.extras.removed) { item.lookAt(item.viewStart) }
             TimelineBar(item: item)
             HStack(spacing: 14) {
                 Button(model.isPlaying || model.frozen != nil ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])
@@ -190,7 +190,7 @@ private struct ItemEditor: View {
                 Button { model.rotate(-1) } label: { Image(systemName: "rotate.left") }
                     .disabled(model.busy || item.duration == 0).help("Rotate 90° anticlockwise")
                 Button { model.rotate(1) } label: { Image(systemName: "rotate.right") }
-                    .disabled(model.busy || item.duration == 0).help("Rotate 90° clockwise. Applies to Save clip, Split, Combine, Compress and frames")
+                    .disabled(model.busy || item.duration == 0).help("Rotate 90° clockwise. Applies to Save clip, Split, Combine, Export and frames")
                 if item.turns != 0 { Text("\(item.turns * 90)°").foregroundStyle(.orange).monospacedDigit() }
                 Button("Save frame") { model.saveFrame() }.disabled(model.busy || item.duration == 0)
                     .help("Saves the frame under the playhead at full resolution as \(model.imageFormat.rawValue)")
@@ -218,7 +218,7 @@ private struct ItemEditor: View {
             ExtrasPanel(item: item, model: model)
             HStack {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : item.height > 0 ? "Save clip (original \(min(item.width, item.height))p)" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)
-                    .help("Keeps the video's own resolution. To make it smaller, pick a size below and click Compress MP4")
+                    .help("Keeps the video's own resolution. To make it smaller, pick a preset below and click Export")
                 Button("Transcribe") { model.player.pause(); app.sendToTranscript(item.url) }.disabled(item.duration == 0)
                     .help("Opens the whole video in Transcript. For just a part, save the clip and pick it there under From another tab")
                 Spacer()
@@ -226,7 +226,7 @@ private struct ItemEditor: View {
                 Button("Show in Finder") { model.reveal() }.disabled(model.lastOutput == nil)
             }
             Text(model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-            CompressPanel(item: item, model: model).id("compress")
+            ExportPanel(item: item, model: model).id("export")
             FramesPanel(item: item, model: model)
             MoreFilesPanel(item: item, model: model)
         }
@@ -289,68 +289,69 @@ private struct TimeEditor: View {
     }
 }
 
-private struct CompressPanel: View {
+private struct ExportPanel: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
-    private let sides = [3840, 2560, 1920, 1280, 960, 854, 640, 480]
+    @State private var customize = false
 
     var body: some View {
-        let summary = model.compressSummary(for: item)
-        GroupBox("Compress MP4") {
-            VStack(alignment: .leading, spacing: 6) {
-                if item.duration > 0 {
-                    HStack(spacing: 6) {
-                        Text("Recommended").foregroundStyle(.secondary)
-                        ForEach(model.tiers(for: item)) { t in
-                            let label = "\(t.name) · \(t.label(width: item.width, height: item.height, sourceFPS: item.fps)) · \(String(format: "%.1f", model.tierMB(t, item))) MB"
-                            if model.activeTier(item) == t {
-                                Button(label) { model.applyTier(t, item) }.buttonStyle(.borderedProminent)
-                            } else {
-                                Button(label) { model.applyTier(t, item) }.buttonStyle(.bordered)
-                            }
-                        }
-                    }.controlSize(.small)
-                }
+        let plan = model.exportPlan(for: item), preset = model.exportPreset
+        GroupBox("Export") {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    Text("Target")
-                    TextField("", value: $model.compressTargetMB, format: .number.precision(.fractionLength(0...2)))
-                        .frame(width: 60).multilineTextAlignment(.trailing)
-                    Text("MB")
-                    Picker("", selection: $model.compressAuto) { Text("Auto").tag(true); Text("Manual").tag(false) }
-                        .pickerStyle(.segmented).frame(width: 150).labelsHidden()
-                    Toggle("Audio (mono)", isOn: $model.compressAudio)
+                    Picker("Preset", selection: Binding(get: { model.exportPreset.name }, set: { if let p = ExportPreset.named($0) { model.choose(p) } })) {
+                        ForEach(ExportPreset.Group.allCases, id: \.self) { g in
+                            Section(g.rawValue) { ForEach(ExportPreset.all.filter { $0.group == g }) { Text($0.name).tag($0.name) } }
+                        }
+                    }.frame(width: 240)
+                    if preset == .ownSize {
+                        Text("Under")
+                        TextField("", value: $model.exportOwnMB, format: .number.precision(.fractionLength(0...2))).frame(width: 64).multilineTextAlignment(.trailing)
+                        Text("MB")
+                    }
                     Spacer()
-                    Button(model.batchMode && model.items.count >= 2 ? "Compress all (\(model.items.count))" : "Compress MP4") { model.compress() }.disabled(model.busy || item.duration == 0 || summary.problem != nil)
+                    Button(model.batchMode && model.items.count >= 2 ? "Export all (\(model.items.count))" : "Export") { model.exportCopy() }
+                        .buttonStyle(.borderedProminent).disabled(model.busy || item.duration == 0 || plan.problem != nil)
                 }
-                if model.busy {   // every render shows here: clips, splits, combines, compressing and frames
+                if model.busy {   // every render shows here: clips, splits, combines, exports and frames
                     HStack(spacing: 10) {
                         ProgressView(value: model.progress)
                         Text("\(Int(model.progress * 100))%").monospacedDigit().frame(width: 44, alignment: .trailing)
                         Button("Cancel") { model.cancel() }
                     }
                 }
-                if !model.compressAuto {
-                    HStack(spacing: 10) {
-                        Picker("Longest side", selection: $model.manualSide) { ForEach(sides, id: \.self) { Text("\($0) px").tag($0) } }
-                            .frame(width: 200)
-                        Text("FPS cap")
-                        TextField("keep", text: $model.manualFPS).frame(width: 50)
+                if item.duration > 0 {
+                    Text(plan.text).font(.callout).foregroundStyle(plan.problem == nil ? Color.secondary : Color.red).fixedSize(horizontal: false, vertical: true)
+                    if let w = plan.warning { Text(w).font(.caption).foregroundStyle(.orange) }
+                }
+                DisclosureGroup(isExpanded: $customize) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 16) {
+                            Picker("Longest side", selection: $model.exportChanges.side) {
+                                Text("Preset").tag(Int?.none); ForEach(AutoPlan.ladder, id: \.self) { Text("\(String($0)) px").tag(Int?.some($0)) }
+                            }.frame(width: 190)
+                            HStack(spacing: 6) { Text("Most fps").fixedSize(); TextField("preset", text: $model.exportChanges.fps).frame(width: 60) }
+                            Toggle("Sound", isOn: $model.exportChanges.sound).fixedSize()
+                        }
+                        if preset.limitMB != nil {
+                            HStack(spacing: 10) {
+                                Picker("", selection: $model.exportChanges.twoPass) { Text("1 pass").tag(false); Text("2 passes").tag(true) }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
+                                Text(model.exportChanges.twoPass ? "Best picture for the size" : "Quicker, a little softer").foregroundStyle(.secondary).fixedSize()
+                            }
+                        } else if !preset.isProRes {
+                            Picker("", selection: $model.exportChanges.quality) { ForEach(ExportChanges.Quality.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().frame(width: 300)
+                        }
+                    }.padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("Customize").onTapGesture { customize.toggle() }
+                        if model.exportChanges != ExportChanges() { Text("changed").foregroundStyle(.orange); Button("Reset") { model.exportChanges = ExportChanges() }.controlSize(.small) }
                     }
-                }
-                Text(summary.text).font(.caption).foregroundStyle(summary.problem == nil ? Color.secondary : Color.red)
-                if model.activeTier(item) == nil && model.compressAuto,
-                   let small = model.tiers(for: item).first, model.compressTargetMB < model.tierMB(small, item) {
-                    Text("Below the \(small.name) recommendation (\(String(format: "%.1f", model.tierMB(small, item))) MB): the picture will be soft.")
-                        .font(.caption).foregroundStyle(.orange)
-                }
+                }.font(.callout)
                 Text("Uses the trimmed range. Source \(item.width)×\(item.height), \(item.fps > 0 ? String(format: "%g fps", (item.fps * 100).rounded() / 100) : "unknown fps").")
                     .font(.caption).foregroundStyle(.tertiary)
             }.padding(4)
         }
-        .onChange(of: item.start) { _, _ in model.syncTier(item) }
-        .onChange(of: item.end) { _, _ in model.syncTier(item) }
-        .onChange(of: model.compressAudio) { _, _ in model.syncTier(item) }
-        .onChange(of: model.compressAuto) { _, auto in if !auto { model.compressTier = nil } }
     }
 }
 

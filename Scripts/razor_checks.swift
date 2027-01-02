@@ -97,7 +97,7 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
         clean(); let hum = { () async -> Double in _ = await save(); return await tone(t.lastOutput!)(440, 1) }, loud = await hum()
         out(2, 3); var f = await save(); check("saved without it, no frame too many or few", f.count == 150 && jumps(f) == [[59, 90]] && f.first?.n == 0 && f.last?.n == 179, (f.count, jumps(f))); check("as long as it says", await near(length(t.lastOutput!), item.savedLength, 0.05), await length(t.lastOutput!))
         var s = await tone(t.lastOutput!); check("and the sound goes on", s(440, 1.5) > loud * 0.8 && s(440, 2.5) > loud * 0.8, [1.5, 2.5].map { s(440, $0) })
-        t.compress(); while t.busy { await wait(0.03) }; f = await frames(t.lastOutput!); check("Compress MP4 too", abs(f.count - 150) < 3 && jumps(f).contains { abs($0[0] - 59) < 5 && abs($0[1] - 90) < 5 }, (f.count, jumps(f)))
+        t.exportCopy(); while t.busy { await wait(0.03) }; f = await frames(t.lastOutput!); check("Export too", abs(f.count - 150) < 3 && jumps(f).contains { abs($0[0] - 59) < 5 && abs($0[1] - 90) < 5 }, (f.count, jumps(f)))
         t.saveMP3(); while t.busy { await wait(0.03) }; check("MP3 too", await near(length(t.lastOutput!), d - 1, 0.1), (t.status, await length(t.lastOutput!)))
         out(0, 1); out(5, d); f = await save(); check("front, middle and back at once", f.count == 90 && jumps(f) == [[59, 90]] && f.first?.n == 30 && f.last?.n == 149, (f.count, jumps(f), f.first as Any, f.last as Any))
         item.start = 1.5; item.end = 4; f = await save(); check("with the clip trimmed as well", f.count == 45 && jumps(f) == [[59, 90]] && f.first?.n == 45 && f.last?.n == 119, (f.count, jumps(f)))
