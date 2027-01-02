@@ -42,7 +42,9 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
     var custom: Double?              // line thickness or text size, in pixels of a 1080p picture
     var angle: Double?               // degrees clockwise, around its middle
 
-    private enum CodingKeys: String, CodingKey { case kind, x1, y1, x2, y2, start, end, color, size, text, hex, custom, angle }
+    var enter: Motion?, leave: Motion?   // without these it is simply there and gone, as before 0.28
+
+    private enum CodingKeys: String, CodingKey { case kind, x1, y1, x2, y2, start, end, color, size, text, hex, custom, angle, enter, leave }
 
     static let full = 1080.0, lines = 1.0...60.0, fonts = 16.0...300.0
     var points: Double { custom ?? size.points(kind) }
@@ -55,6 +57,7 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
         if let c = custom { d.custom = c.isFinite ? min(r.upperBound, max(r.lowerBound, c)) : nil }
         if let a = angle { d.angle = a.isFinite && abs(a) <= 180 && a != 0 ? a : nil }
         if let h = hex, Self.color(h) == nil { d.hex = nil }
+        d.enter = enter?.checked(leaving: false); d.leave = leave?.checked(leaving: true)
         return d
     }
     static func color(_ hex: String) -> NSColor? {
@@ -87,12 +90,12 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
 
 /// Paints drawings the same way for the preview, saved videos and still frames. Everything here counts down from the top.
 enum DrawingPainter {
-    private static func font(_ d: Drawing, _ size: CGSize) -> NSFont { .boldSystemFont(ofSize: max(6, d.points / Drawing.full * min(size.width, size.height))) }
+    static func font(_ d: Drawing, _ size: CGSize) -> NSFont { .boldSystemFont(ofSize: max(6, d.points / Drawing.full * min(size.width, size.height))) }
 
     private static func words(_ d: Drawing, _ size: CGSize) -> (NSAttributedString, CGRect) {
         let f = font(d, size), style = NSMutableParagraphStyle(); style.alignment = .center
         let s = NSAttributedString(string: d.text.isEmpty ? " " : d.text, attributes: [.font: f, .foregroundColor: d.nsColor, .paragraphStyle: style])
-        let pad = CGSize(width: f.pointSize * 0.4, height: f.pointSize * 0.2)
+        let pad = margin(f)
         let fit = s.boundingRect(with: CGSize(width: max(10, size.width * (d.caption ? 0.84 : 0.94) - pad.width * 2), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
         let w = ceil(fit.width) + pad.width * 2, h = ceil(fit.height) + pad.height * 2
         if d.caption {
@@ -102,6 +105,8 @@ enum DrawingPainter {
         // A long text near an edge slides in rather than being cut off.
         return (s, CGRect(x: min(max(0, d.x1 * size.width - w / 2), max(0, size.width - w)), y: min(max(0, d.y1 * size.height - h / 2), max(0, size.height - h)), width: w, height: h))
     }
+
+    static func margin(_ font: NSFont) -> CGSize { CGSize(width: font.pointSize * 0.4, height: font.pointSize * 0.2) }
 
     /// The shape itself, without its line thickness.
     static func frame(_ d: Drawing, _ size: CGSize) -> CGRect {
@@ -128,12 +133,20 @@ enum DrawingPainter {
     }
     static func lineWidth(_ d: Drawing, _ size: CGSize) -> Double { max(1.5, d.points / Drawing.full * min(size.width, size.height)) }
 
-    static func paint(_ d: Drawing, size: CGSize, in ctx: CGContext) {
+    static func paint(_ d: Drawing, _ look: Look = .full, size: CGSize, in ctx: CGContext) {
+        guard !look.hidden else { return }
         ctx.saveGState(); defer { ctx.restoreGState() }
+        if look.style == .fade {   // as one picture, so parts that overlap don't show through
+            ctx.setAlpha(min(1, look.done)); ctx.beginTransparencyLayer(auxiliaryInfo: nil); defer { ctx.endTransparencyLayer() }
+            paint(d, size: size, in: ctx); return
+        }
+        let by = shift(d, look, size), part = look.style == .draw ? min(1, look.done) : 1
+        ctx.translateBy(x: by.width, y: by.height)
         turn(ctx, d, size)
         if d.kind == .text {
             guard !d.text.isEmpty else { return }
             let (s, box) = words(d, size), f = font(d, size).pointSize
+            if part < 1 { ctx.clip(to: CGRect(x: box.minX - 2, y: box.minY - 2, width: (box.width + 4) * part, height: box.height + 4)) }   // written from the left
             ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.7))
             ctx.addPath(CGPath(roundedRect: box, cornerWidth: f * 0.2, cornerHeight: f * 0.2, transform: nil)); ctx.fillPath()
             let old = NSGraphicsContext.current; NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
@@ -143,13 +156,17 @@ enum DrawingPainter {
         let line = lineWidth(d, size), a = CGPoint(x: d.x1 * size.width, y: d.y1 * size.height), b = CGPoint(x: d.x2 * size.width, y: d.y2 * size.height)
         ctx.setStrokeColor(d.nsColor.cgColor); ctx.setFillColor(d.nsColor.cgColor); ctx.setLineWidth(line); ctx.setLineCap(.round); ctx.setLineJoin(.round)
         switch d.kind {
+        case .circle where part < 1, .box where part < 1: ctx.addPath(partly(d, part, size)); ctx.strokePath()
         case .circle: ctx.strokeEllipse(in: frame(d, size))
         case .box: ctx.stroke(frame(d, size))
         default:
             let length = hypot(b.x - a.x, b.y - a.y); guard length > 0 else { return }
             let head = min(line * 5, length * 0.7), ux = (b.x - a.x) / length, uy = (b.y - a.y) / length, back = CGPoint(x: b.x - ux * head, y: b.y - uy * head)
-            ctx.move(to: a); ctx.addLine(to: CGPoint(x: back.x + ux * line * 0.5, y: back.y + uy * line * 0.5)); ctx.strokePath()
-            ctx.move(to: b); ctx.addLine(to: CGPoint(x: back.x - uy * head * 0.55, y: back.y + ux * head * 0.55)); ctx.addLine(to: CGPoint(x: back.x + uy * head * 0.55, y: back.y - ux * head * 0.55))
+            // Drawn in, the line comes first and then the head grows out of its end.
+            let shaft = length - head + line * 0.5, far = shaft * min(1, part / 0.75), grown = max(0, part - 0.75) / 0.25, wing = head * 0.55 * grown
+            ctx.move(to: a); ctx.addLine(to: CGPoint(x: a.x + ux * far, y: a.y + uy * far)); ctx.strokePath()
+            guard grown > 0 else { return }
+            ctx.move(to: CGPoint(x: back.x + ux * head * grown, y: back.y + uy * head * grown)); ctx.addLine(to: CGPoint(x: back.x - uy * wing, y: back.y + ux * wing)); ctx.addLine(to: CGPoint(x: back.x + uy * wing, y: back.y - ux * wing))
             ctx.closePath(); ctx.fillPath()
         }
     }
@@ -162,17 +179,18 @@ enum DrawingPainter {
     }
 
     /// One drawing on a clear background, cut down to the part of the picture it covers.
-    static func image(_ d: Drawing, size: CGSize) throws -> (image: CGImage, at: CGRect)? {
-        let r = bounds(d, size).integral.intersection(CGRect(origin: .zero, size: size).integral)
+    static func image(_ d: Drawing, _ look: Look = .full, size: CGSize) throws -> (image: CGImage, at: CGRect)? {
+        guard !look.hidden else { return nil }
+        let by = shift(d, look, size), r = bounds(d, size).offsetBy(dx: by.width, dy: by.height).integral.intersection(CGRect(origin: .zero, size: size).integral)
         guard !r.isNull, r.width >= 1, r.height >= 1, d.kind != .text || !d.text.isEmpty else { return nil }
         let ctx = try canvas(Int(r.width), Int(r.height))
         ctx.translateBy(x: -r.minX, y: r.height + r.minY); ctx.scaleBy(x: 1, y: -1)
-        paint(d, size: size, in: ctx)
+        paint(d, look, size: size, in: ctx)
         guard let image = ctx.makeImage() else { throw VBError(message: "Could not make a drawing.") }
         return (image, r)
     }
 
-    /// A still frame with whatever shows at `t`.
+    /// A still frame with whatever shows at `t`, all of it there.
     static func stamp(_ drawings: [Drawing], at t: Double, on frame: CGImage) throws -> CGImage {
         let now = drawings.filter { $0.shows(at: t) }; guard !now.isEmpty else { return frame }
         let size = CGSize(width: frame.width, height: frame.height), ctx = try canvas(frame.width, frame.height)
@@ -192,7 +210,10 @@ enum DrawingPainter {
             OverlayInstruction(old, natural: o.natural, marks: o.drawings.compactMap { d in
                 let from = max(d.start, o.start), to = min(d.end, o.end); guard to > from else { return nil }
                 let time = { (t: Double) in t + o.offset + o.extras.frozen(from: o.start, to: t) - Drawing.slack }
-                return .init(drawing: d, picture: o.picture, begin: from == o.start ? -1 : time(from), end: to == o.end ? .infinity : time(to))
+                // When it really starts, also if that is before this stretch.
+                let held = o.extras.frozen(from: d.start, to: d.end), length = d.isHeld && held > 0 ? held : d.end - d.start + held   // as on the timeline
+                let first = d.start >= o.start ? time(d.start) : d.start + o.offset - o.extras.frozen(from: d.start, to: o.start) - Drawing.slack
+                return .init(drawing: d, picture: o.picture, begin: from == o.start ? -1 : time(from), end: to == o.end ? .infinity : time(to), first: first, length: length)
             })
         }
         composition.customVideoCompositorClass = OverlayRender.self

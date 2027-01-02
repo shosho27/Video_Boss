@@ -83,9 +83,9 @@ struct DrawingCanvas: NSViewRepresentable {
     @ObservedObject var model: TrimModel
     @ObservedObject var clock: PlayClock
     func makeNSView(context: Context) -> Canvas { Canvas() }
-    func updateNSView(_ v: Canvas, context: Context) { v.item = item; v.model = model; v.needsDisplay = true; v.window?.invalidateCursorRects(for: v) }
+    func updateNSView(_ v: Canvas, context: Context) { v.item = item; v.model = model; v.needsDisplay = true; v.animate(); v.place(); v.window?.invalidateCursorRects(for: v) }
 
-    final class Canvas: NSView {
+    final class Canvas: NSView, NSTextViewDelegate {
         weak var item: TrimItem?
         weak var model: TrimModel?
         private enum Grab { case new, move, first, second }
@@ -93,6 +93,45 @@ struct DrawingCanvas: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
+
+        // Words are typed right on the picture: a double-click on a text, or placing a new one, opens them.
+        private var words: (id: UUID, box: NSTextView, before: Marks)?
+        private let typed = UndoManager()
+        func type(_ id: UUID) {
+            finish(); guard let item, let d = item.drawings.first(where: { $0.id == id && $0.kind == .text }), let window else { return }
+            let box = NSTextView(frame: .zero); box.isRichText = false; box.allowsUndo = true; box.drawsBackground = false; box.isVerticallyResizable = false
+            box.textContainer?.lineFragmentPadding = 0; box.textContainer?.widthTracksTextView = true; box.string = d.text; box.delegate = self; box.setAccessibilityLabel("Words on the video")
+            words = (id, box, item.marks); addSubview(box); place(); window.makeFirstResponder(box); box.selectAll(nil); needsDisplay = true
+            model?.status = "Type the words. Click anywhere else, or press Esc, when you're done."
+        }
+        /// Keeps the typing exactly over the words, which grow and shrink around their middle.
+        func place() {
+            guard let (id, box, _) = words else { return }
+            guard !playing, let d = visible().first(where: { $0.id == id }), model?.selectedDrawing == id else { DispatchQueue.main.async { [weak self] in if self?.words?.box === box { self?.finish() } }; return }
+            let r = picture, f = DrawingPainter.font(d, r.size), line = NSMutableParagraphStyle(); line.alignment = .center
+            let look: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: d.nsColor, .paragraphStyle: line]
+            box.textContainerInset = DrawingPainter.margin(f); box.typingAttributes = look; box.textStorage?.setAttributes(look, range: NSRange(location: 0, length: box.string.utf16.count)); box.insertionPointColor = .white
+            box.frame = DrawingPainter.frame(d, r.size).offsetBy(dx: r.minX, dy: r.minY).insetBy(dx: -1, dy: 0)
+        }
+        override func layout() { super.layout(); place() }
+        func undoManager(for view: NSTextView) -> UndoManager? { typed }
+        func textDidChange(_ n: Notification) {
+            guard let (id, box, _) = words, let item, let i = item.drawings.firstIndex(where: { $0.id == id }) else { return }
+            item.drawings[i].text = box.string; place(); needsDisplay = true
+        }
+        func textDidEndEditing(_ n: Notification) { finish() }
+        func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool {
+            if s == #selector(cancelOperation(_:)) { finish(); return true }
+            return false
+        }
+        /// One ⌘Z takes back everything typed. A text left empty goes away.
+        private func finish() {
+            guard let (id, box, before) = words, let item else { return }
+            words = nil; typed.removeAllActions(); if window?.firstResponder === box { window?.makeFirstResponder(nil) }; box.removeFromSuperview(); needsDisplay = true
+            guard let i = item.drawings.firstIndex(where: { $0.id == id }), let old = before.drawings.first(where: { $0.id == id }), item.drawings[i].text != old.text else { return }
+            if item.drawings[i].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, model?.selected === item { item.drawings[i].text = old.text; _ = model?.removeDrawing(id) }
+            else { var m = item.marks; m.drawings[i].text = old.text; model?.remember(m, in: item) }
+        }
 
         /// Where the player puts the picture: as large as fits, centered.
         var picture: CGRect {
@@ -105,6 +144,34 @@ struct DrawingCanvas: NSViewRepresentable {
             return CGPoint(x: min(1, max(0, (p.x - r.minX) / r.width)), y: min(1, max(0, (p.y - r.minY) / r.height)))
         }
         private func visible() -> [Drawing] { item?.drawings.filter { $0.shows(at: model?.playhead ?? 0) } ?? [] }
+        // Drawings move only while the video plays. Paused, they're all there, ready to be changed.
+        private var timer: Timer?, last: [UUID: Look] = [:]
+        private var playing: Bool { model.map { $0.player.rate != 0 || $0.frozen != nil } ?? false }
+        /// What is on screen now and how it looks, to the exact moment: `playhead` only moves 20 times a second.
+        func looks() -> [(Drawing, Look)] {
+            guard let item, let model, playing else { return visible().map { ($0, .full) } }
+            let m = item.marks; var t = model.player.currentTime().seconds, p: Double
+            if let f = m.freezes.first(where: { $0.id == model.frozen }) { t = f.at; p = m.place(f.at) + min(f.seconds, ProcessInfo.processInfo.systemUptime - model.frozenSince) }
+            else {
+                if !t.isFinite { t = model.playhead }
+                if let f = m.freezes.first(where: { $0.id == model.thawed }), abs(t - f.at) < Marks.near { p = m.place(f.at) + f.seconds + max(0, t - f.at) } else { p = m.place(t) }
+            }
+            return item.extras.shown(item.drawings).filter { $0.shows(at: t) }.map { d in
+                guard d.moves else { return (d, .full) }
+                let s = m.span(d); return (d, d.look(after: p - s.from, of: s.to - s.from))
+            }
+        }
+        /// 60 times a second while something may move.
+        func animate() {
+            guard playing, item?.extras.still == false, item?.drawings.contains(where: \.moves) == true else { timer?.invalidate(); timer = nil; last = [:]; return }
+            guard timer == nil else { return }
+            let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in MainActor.assumeIsolated {
+                guard let self, self.window != nil, self.playing else { self?.timer = nil; self?.needsDisplay = true; t.invalidate(); return }
+                let now = Dictionary(self.looks().map { ($0.0.id, $0.1) }, uniquingKeysWith: { a, _ in a })
+                if now != self.last { self.last = now; self.needsDisplay = true }
+            } }
+            RunLoop.main.add(t, forMode: .common); timer = t
+        }
         private var chosen: Drawing? { visible().first { $0.id == model?.selectedDrawing } }
         private func handles(_ d: Drawing) -> [CGPoint] {
             let s = picture.size, c = DrawingPainter.middle(d, s)
@@ -123,8 +190,15 @@ struct DrawingCanvas: NSViewRepresentable {
             guard let ctx = NSGraphicsContext.current?.cgContext else { return }
             let r = picture; guard r.width > 0 else { return }
             ctx.clip(to: r); ctx.translateBy(x: r.minX, y: r.minY)
-            for d in (item?.extras.captionDrawings(at: model?.playhead ?? 0) ?? []) + visible() + (draft.map { [$0] } ?? []) { DrawingPainter.paint(d, size: r.size, in: ctx) }
-            guard let d = chosen, model?.isPlaying == false else { return }
+            for d in item?.extras.captionDrawings(at: model?.playhead ?? 0) ?? [] { DrawingPainter.paint(d, size: r.size, in: ctx) }
+            if let id = words?.id, let d = visible().first(where: { $0.id == id }) {   // just its background, upright while it's typed
+                let f = DrawingPainter.frame(d, r.size), c = DrawingPainter.font(d, r.size).pointSize * 0.2
+                ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.7)); ctx.addPath(CGPath(roundedRect: f, cornerWidth: c, cornerHeight: c, transform: nil)); ctx.fillPath()
+                ctx.setStrokeColor(NSColor.controlAccentColor.cgColor); ctx.setLineWidth(2); ctx.stroke(f.insetBy(dx: -3, dy: -3))
+            }
+            for (d, look) in looks() where d.id != words?.id { DrawingPainter.paint(d, look, size: r.size, in: ctx) }
+            if let draft { DrawingPainter.paint(draft, size: r.size, in: ctx) }
+            guard let d = chosen, !playing, d.id != words?.id else { return }
             ctx.setStrokeColor(NSColor.white.cgColor); ctx.setLineWidth(1); ctx.setLineDash(phase: 0, lengths: [4, 3])
             ctx.saveGState(); DrawingPainter.turn(ctx, d, r.size); ctx.stroke(DrawingPainter.frame(d, r.size).insetBy(dx: -4, dy: -4)); ctx.restoreGState(); ctx.setLineDash(phase: 0, lengths: [])
             for h in handles(d) {
@@ -146,7 +220,9 @@ struct DrawingCanvas: NSViewRepresentable {
             guard let item, let model, item.duration > 0, !model.busy, picture.contains(convert(event.locationInWindow, from: nil)) else { return }
             let moving = model.player.rate != 0; model.stopPlayback()
             if moving { model.seek(model.player.currentTime().seconds) }   // the frame that is really on screen, so the drawing stays on it
+            finish()
             let p = spot(event), s = picture.size; at = p; before = item.drawings; grab = nil
+            if event.clickCount == 2, let d = visible().last(where: { hits($0, p) }), d.kind == .text { model.selectedDrawing = d.id; type(d.id); return }
             if let d = chosen {   // the selected one can be reshaped or moved even while a tool is on
                 let h = handles(d); let near = { (i: Int) in hypot((h[i].x - p.x) * s.width, (h[i].y - p.y) * s.height) < 11 }
                 if h.count == 2, near(1) { grab = .second; return }
@@ -160,8 +236,8 @@ struct DrawingCanvas: NSViewRepresentable {
             }
             let (start, end) = model.drawingTimes(item)
             var new = Drawing(kind: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, start: start, end: end, text: tool == .text ? "Text" : "")
-            new.paint(model.pen.hex); new.custom = tool == .text ? model.pen.text : model.pen.line
-            if tool == .text { add(new); model.drawingTool = nil; model.typeInto = new.id } else { draft = new; grab = .new }
+            new.paint(model.pen.hex); new.custom = tool == .text ? model.pen.text : model.pen.line; new.enter = model.pen.motion.enter; new.leave = model.pen.motion.leave
+            if tool == .text { add(new); model.drawingTool = nil; type(new.id) } else { draft = new; grab = .new }
         }
         override func mouseDragged(with event: NSEvent) {
             guard let item, let grab else { return }

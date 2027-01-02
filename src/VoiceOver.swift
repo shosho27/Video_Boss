@@ -56,7 +56,7 @@ final class LiveExtras: NSObject {
 
     private func hold(_ f: Freeze) {
         guard let model, model.frozen == nil else { return }
-        model.frozenFor = 0; model.frozen = f.id; model.player.pause()
+        model.frozenFor = 0; model.frozenSince = ProcessInfo.processInfo.systemUptime; model.frozen = f.id; model.player.pause()
         model.player.seek(to: CMTime(seconds: f.at, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero); model.playhead = f.at
         startVoicesIfNeeded()
         thaw = Task { [weak self] in

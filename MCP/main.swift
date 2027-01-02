@@ -17,6 +17,10 @@ let markers: Object = ["type": "array", "maxItems": 1000, "description": "Marker
                        "items": ["type": "object", "properties": ["time": number("Seconds from the start of the source video."), "note": text("Chapter title. Optional."),
                                                                   "color": choice(["Cyan", "Red", "Orange", "Green", "Blue", "Purple", "Pink"], "Shown in Video Boss only. Default Cyan.")] as Object,
                                  "required": ["time"], "additionalProperties": false] as Object]
+func motion(_ styles: [String], _ about: String) -> Object {
+    ["type": "object", "description": about, "properties": ["style": choice(styles, "Draw goes stroke by stroke, like a coach on a whiteboard."), "direction": choice(["Left", "Right", "Top", "Bottom"], "The edge Slide, Overshoot and Bounce come from or go to. Default Left."),
+                                                            "seconds": number("0.1 to 5. Default 0.5."), "easing": choice(["In and out", "In", "Out"], "Not for Overshoot and Bounce. Default In and out.")] as Object, "required": ["style"], "additionalProperties": false]
+}
 let drawings: Object = ["type": "array", "maxItems": 200, "description": "Arrows, circles, boxes and text drawn on the picture, kept in saved videos and images. Positions run 0 to 1 from the top left of the picture as shown, after any turns. To see where things are, save images with frames first. To show one only during a freeze, start it at the freeze's time and end it 0.02 seconds later.",
                         "items": ["type": "object", "properties": ["kind": choice(["Arrow", "Circle", "Box", "Text"], "What to draw."),
                                                                    "x1": number("Arrow: tail. Circle or Box: one corner. Text: its middle."), "y1": number("Goes with x1; 0 is the top."),
@@ -25,7 +29,8 @@ let drawings: Object = ["type": "array", "maxItems": 200, "description": "Arrows
                                                                    "color": text("Red, Yellow, Orange, Green, Cyan, Blue, White, or any color as #RRGGBB. Default Red."),
                                                                    "size": choice(["Small", "Medium", "Large"], "Line thickness or text size. Default Medium."),
                                                                    "size_pixels": number("Exact line thickness (1 to 60) or text size (16 to 300), in pixels of a 1080p picture. Used instead of size."),
-                                                                   "rotation": number("Degrees clockwise around its middle, -180 to 180. Default 0."), "text": text("The words, for Text.")] as Object,
+                                                                   "rotation": number("Degrees clockwise around its middle, -180 to 180. Default 0."),
+                                                                   "animate_in": motion(["Draw", "Fade", "Slide", "Overshoot", "Bounce", "None"], "How it comes in. Default: drawn on over 0.5 seconds. Images always show it complete."), "animate_out": motion(["Draw", "Fade", "Slide", "None"], "How it goes away. Default: drawn off over 0.5 seconds."), "text": text("The words, for Text.")] as Object,
                                   "required": ["kind", "x1", "y1", "start", "end"], "additionalProperties": false] as Object]
 let extraParts: [String: Object] = [
     "freezes": ["type": "array", "maxItems": 100, "description": "Frames held still and silent, which makes the saved clip longer. Drawings that start at the same time show during the freeze.",
@@ -37,30 +42,31 @@ let extraParts: [String: Object] = [
                  "items": ["type": "object", "properties": ["start": number("Seconds of the source video."), "end": number("Seconds of the source video."), "text": text("The words.")] as Object, "required": ["start", "end", "text"], "additionalProperties": false] as Object],
     "captions_job": text("Instead of captions: a finished transcribe job of the same whole video. Its wording goes straight into the picture without being sent to you."),
     "caption_place": choice(["Bottom", "Top"], "Default Bottom."), "caption_size": choice(["Small", "Medium", "Large"], "Default Medium.")]
+let animate: Object = ["type": "boolean", "description": "False turns every drawing's animation off for this clip, whatever the drawings say. Default true."]
 let soundParts = ["freezes", "voiceovers", "voiceover_sound"], captionParts = ["captions", "captions_job", "caption_place", "caption_size"]
 func with(_ base: Object, _ names: [String]) -> Object { base.merging(extraParts.filter { names.contains($0.key) }) { a, _ in a } }
 let index: Object = ["type": "integer", "minimum": 1, "description": "One-based clip position. Default: the selected clip."]
 let segments: Object = ["type": "array", "minItems": 1, "maxItems": 500, "description": "Ordered source ranges. A source may repeat.",
-                        "items": ["type": "object", "properties": with(["path": path, "start": start, "end": end, "turns": turns, "markers": markers, "drawings": drawings], soundParts + captionParts), "required": ["path"], "additionalProperties": false] as Object]
+                        "items": ["type": "object", "properties": with(["path": path, "start": start, "end": end, "turns": turns, "markers": markers, "drawings": drawings, "animate": animate], soundParts + captionParts), "required": ["path"], "additionalProperties": false] as Object]
 let revision = text("queue_revision from the status you just read. Needed when the window's queue is not empty; the change is refused if the queue changed since.")
 let jobID = text("Job id.")
 let tools = [
     tool("status", "Version, MCP switch, your app's own switch, active jobs, and the queue in Video Boss's window with its queue_revision.", readOnly: true),
     tool("export", "Save ordered source ranges as one new MP4, in the background. Without segments, uses the queue in the window as it is now.", ["segments": segments, "output_dir": output]),
     tool("compress", "Save a smaller MP4, in the background. Give target_mb or quality (default Good).",
-         with(["path": path, "start": start, "end": end, "turns": turns, "target_mb": number("Target size in MB."), "quality": choice(["Small", "Good", "Sharp"], "480p, 720p or 1080p, never upscaled."), "markers": markers, "drawings": drawings, "output_dir": output], soundParts + captionParts), ["path"]),
+         with(["path": path, "start": start, "end": end, "turns": turns, "target_mb": number("Target size in MB."), "quality": choice(["Small", "Good", "Sharp"], "480p, 720p or 1080p, never upscaled."), "markers": markers, "drawings": drawings, "animate": animate, "output_dir": output], soundParts + captionParts), ["path"]),
     tool("split", "Save one MP4 per section between the given times, in the background.",
-         with(["path": path, "at": ["type": "array", "items": ["type": "number"], "minItems": 1, "maxItems": 200, "description": "Times to cut at, in seconds."] as Object, "start": start, "end": end, "turns": turns, "drawings": drawings, "output_dir": output], soundParts + captionParts), ["path", "at"]),
+         with(["path": path, "at": ["type": "array", "items": ["type": "number"], "minItems": 1, "maxItems": 200, "description": "Times to cut at, in seconds."] as Object, "start": start, "end": end, "turns": turns, "drawings": drawings, "animate": animate, "output_dir": output], soundParts + captionParts), ["path", "at"]),
     tool("find_scenes", "Find the cuts in a video, in the background. The finished job lists them as cuts, in seconds of the source video; pass them to split, or to set_markers to show them.",
          ["path": path, "start": start, "end": end, "sensitivity": choice(["Fewer", "Normal", "More"], "Default Normal.")], ["path"]),
     tool("frames", "Save still images from a video into a new folder, in the background.",
-         with(["path": path, "start": start, "end": end, "turns": turns, "per_second": number("Images per second, 0.05 to 30. Default 0.5."), "format": choice(["PNG", "JPEG"], "Default PNG."), "full_quality": ["type": "boolean", "description": "Keep the video's full resolution. Default false."] as Object, "drawings": drawings, "output_dir": output], captionParts), ["path"]),
+         with(["path": path, "start": start, "end": end, "turns": turns, "per_second": number("Images per second, 0.05 to 30. Default 0.5."), "format": choice(["PNG", "JPEG"], "Default PNG."), "full_quality": ["type": "boolean", "description": "Keep the video's full resolution. Default false."] as Object, "drawings": drawings, "animate": animate, "output_dir": output], captionParts), ["path"]),
     tool("gif", "Save a silent, looping GIF of up to 60 seconds, in the background.",
-         with(["path": path, "start": start, "end": end, "turns": turns, "size": ["type": "integer", "minimum": 100, "maximum": 1280, "description": "Longest side in pixels. Default 480, never upscaled."] as Object, "drawings": drawings, "output_dir": output], ["freezes"] + captionParts), ["path"]),
+         with(["path": path, "start": start, "end": end, "turns": turns, "size": ["type": "integer", "minimum": 100, "maximum": 1280, "description": "Longest side in pixels. Default 480, never upscaled."] as Object, "drawings": drawings, "animate": animate, "output_dir": output], ["freezes"] + captionParts), ["path"]),
     tool("mp3", "Save a video's sound as MP3, in the background.",
          with(["path": path, "start": start, "end": end, "kbps": ["type": "integer", "enum": [128, 192, 320], "description": "Default 192."] as Object, "output_dir": output], soundParts), ["path"]),
     tool("contact_sheet", "Save a printable PDF of small pictures with their times, in the background. Give pictures for evenly spaced ones, or markers for one picture each, labeled with the note.",
-         with(["path": path, "start": start, "end": end, "turns": turns, "pictures": ["type": "integer", "minimum": 1, "maximum": 500, "description": "Default 12, unless markers are given."] as Object, "markers": markers, "drawings": drawings, "output_dir": output], captionParts), ["path"]),
+         with(["path": path, "start": start, "end": end, "turns": turns, "pictures": ["type": "integer", "minimum": 1, "maximum": 500, "description": "Default 12, unless markers are given."] as Object, "markers": markers, "drawings": drawings, "animate": animate, "output_dir": output], captionParts), ["path"]),
     tool("download", "Download a video link as MP4, in the background. Only download what Shane has the right to use.",
          ["url": text("Video link starting with http:// or https://."), "quality": choice(["best", "1080p", "720p"], "Default best."), "name": text("File name. Optional."), "output_dir": output], ["url"]),
     tool("transcribe", "Transcribe a local file on this Mac, or get a video or podcast link's transcript, in the background (English). Give path or url.",
@@ -74,7 +80,7 @@ let tools = [
     tool("set_markers", "Set the markers of a clip in the window, with colors and notes, for Shane to see. Replaces that clip's markers, so include the ones to keep.",
          ["index": ["type": "integer", "minimum": 1, "description": "One-based clip position. Default: the selected clip."] as Object, "markers": markers, "queue_revision": text("queue_revision from the status you just read. Needed when the clip already has markers.")], ["markers"]),
     tool("set_drawings", "Set the arrows, circles, boxes and text on a clip in the window, for Shane to see and adjust. Replaces that clip's drawings, so include the ones to keep.",
-         ["index": ["type": "integer", "minimum": 1, "description": "One-based clip position. Default: the selected clip."] as Object, "drawings": drawings, "queue_revision": text("queue_revision from the status you just read. Needed when the clip already has drawings.")], ["drawings"]),
+         ["index": ["type": "integer", "minimum": 1, "description": "One-based clip position. Default: the selected clip."] as Object, "drawings": drawings, "animate": animate, "queue_revision": text("queue_revision from the status you just read. Needed when the clip already has drawings.")], ["drawings"]),
     tool("set_freezes", "Set the freeze frames of a clip in the window, for Shane to see. Replaces that clip's freezes, so include the ones to keep.",
          with(["index": index, "queue_revision": text("queue_revision from the status you just read. Needed when the clip already has freezes.")], ["freezes"]), ["freezes"]),
     tool("set_voiceovers", "Set the voiceovers of a clip in the window. Replaces that clip's voiceovers, so include the ones to keep. Only Shane can record with the microphone.",

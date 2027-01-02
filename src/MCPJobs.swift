@@ -253,9 +253,22 @@ final class AgentJobs: ObservableObject {
             }
             out.custom = try amount("size_pixels", kind == .text ? Drawing.fonts : Drawing.lines)
             out.angle = try amount("rotation", -180...180).flatMap { $0 == 0 ? nil : $0 }
+            func motion(_ key: String, _ leaving: Bool) throws -> Motion? {
+                guard let given = d[key] else { return Motion() }   // the same as drawing it in the window
+                let styles = leaving ? Motion.Style.leaving : Motion.Style.allCases, names = (styles.map(\.rawValue) + ["None"]).joined(separator: ", ")
+                guard let m = given as? [String: Any], let name = m["style"] as? String, name == "None" || styles.contains(where: { $0.rawValue == name }) else { throw VBError(message: "\(key) needs a style: \(names).") }
+                guard let style = Motion.Style(rawValue: name) else { return nil }
+                var out = Motion(); out.style = style
+                if m["direction"] != nil { guard let s = (m["direction"] as? String).flatMap(Motion.Side.init) else { throw VBError(message: "\(key)'s direction must be one of Left, Right, Top, Bottom.") }; out.side = s }
+                if m["easing"] != nil { guard let s = (m["easing"] as? String).flatMap(Motion.Ease.init) else { throw VBError(message: "\(key)'s easing must be one of In and out, In, Out.") }; out.ease = s }
+                if m["seconds"] != nil { guard let s = m["seconds"] as? Double, Motion.times.contains(s) else { throw VBError(message: "\(key)'s seconds must be from 0.1 to 5.") }; out.seconds = s }
+                return out
+            }
+            out.enter = try motion("animate_in", false); out.leave = try motion("animate_out", true)
             return out
         }
     }
+    static func describe(_ m: Motion?) -> [String: Any] { m.map { ["style": $0.style.rawValue, "direction": $0.side.rawValue, "seconds": $0.seconds, "easing": $0.ease.rawValue] } ?? ["style": "None"] }
     static func extras(_ piece: [String: Any]) async throws -> Extras {
         var e = Extras()
         func list(_ key: String, _ most: Int) throws -> [[String: Any]] {
@@ -281,12 +294,13 @@ final class AgentJobs: ObservableObject {
             return Caption(start: a, end: b, text: text)
         }.sorted { $0.start < $1.start }
         e.sound = try pick("voiceover_sound", .lower); e.place = try pick("caption_place", .bottom); e.size = try pick("caption_size", .medium)
+        if let given = piece["animate"] { guard let on = given as? Bool else { throw VBError(message: "animate must be true or false.") }; e.still = !on }
         return e
     }
     /// The same, as a request.
     static func describe(_ e: Extras, captions: Bool) -> [String: Any] {
         var out: [String: Any] = ["freezes": e.freezes.map { ["at": $0.at, "seconds": $0.seconds] }, "voiceovers": e.voices.map { ["path": $0.path, "start": $0.start] as [String: Any] },
-                                  "voiceover_sound": e.sound.rawValue, "caption_place": e.place.rawValue, "caption_size": e.size.rawValue]
+                                  "voiceover_sound": e.sound.rawValue, "caption_place": e.place.rawValue, "caption_size": e.size.rawValue, "animate": !e.still]
         if captions, e.showCaptions { out["captions"] = e.captions.map { ["start": $0.start, "end": $0.end, "text": $0.text] as [String: Any] } }
         return out
     }

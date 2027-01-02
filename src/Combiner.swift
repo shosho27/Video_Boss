@@ -96,7 +96,7 @@ enum Combiner {
                 .concatenating(CGAffineTransform(translationX: (render.width - rect.width * scale) / 2,
                                                  y: (render.height - rect.height * scale) / 2))
             let shown = CGSize(width: rect.width * scale, height: rect.height * scale), began = segments[i].start
-            overlays.append(.init(drawings: segments[i].drawings + extras.captionDrawings(), picture: CGRect(x: (render.width - shown.width) / 2, y: (render.height - shown.height) / 2, width: shown.width, height: shown.height), natural: piece.natural,
+            overlays.append(.init(drawings: extras.shown(segments[i].drawings) + extras.captionDrawings(), picture: CGRect(x: (render.width - shown.width) / 2, y: (render.height - shown.height) / 2, width: shown.width, height: shown.height), natural: piece.natural,
                                   start: began, end: segments[i].end, offset: first.seconds - began, extras: extras))
             let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
             layer.setTransform(t, at: first)

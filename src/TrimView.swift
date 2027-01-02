@@ -29,7 +29,6 @@ struct TrimView: View {
             // The same view docked or not, so one drag can pull it out and go on.
             .overlay(alignment: .topTrailing) { if panelShown, let item = model.selected { FloatingPanel(item: item, model: model, docked: dock, room: geo.size) } }
         }.coordinateSpace(name: "tab")
-        .onChange(of: model.typeInto) { _, id in if id != nil { panelShown = true } }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             for p in providers {
                 _ = p.loadObject(ofClass: URL.self) { url, _ in

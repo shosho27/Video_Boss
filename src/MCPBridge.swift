@@ -235,7 +235,7 @@ final class MCPBridge: ObservableObject {
                 throw fail("This clip has drawings you haven't just read, so nothing was changed. Read status, include the drawings to keep, and pass its queue_revision.")
             }
             guard list.allSatisfy({ $0.end <= item.duration + 0.001 }) else { throw fail("Every drawing must be inside the video (0–\(item.duration) seconds).") }
-            trim.select(item.id); trim.rememberDrawings(); item.drawings = Marks.snapped(list, to: item.extras.freezes)   // Shane can undo it with ⌘Z
+            trim.select(item.id); trim.rememberDrawings(); item.drawings = Marks.snapped(list, to: item.extras.freezes); if let on = args["animate"] as? Bool { item.extras.still = !on }   // Shane can undo it with ⌘Z
             if let first = list.first { trim.seek(first.start) }
             return ["ok": true, "drawings": Self.describe(item.drawings), "queue_revision": revision(trim)]
         case "set_freezes", "set_voiceovers", "set_captions":
@@ -316,7 +316,8 @@ final class MCPBridge: ObservableObject {
     }
     private static func describe(_ drawings: [Drawing]) -> [[String: Any]] {
         drawings.map { d in
-            var out: [String: Any] = ["kind": d.kind.rawValue, "x1": d.x1, "y1": d.y1, "start": d.start, "end": d.end, "color": d.hex ?? d.color.rawValue, "size": d.size.rawValue]
+            var out: [String: Any] = ["kind": d.kind.rawValue, "x1": d.x1, "y1": d.y1, "start": d.start, "end": d.end, "color": d.hex ?? d.color.rawValue, "size": d.size.rawValue,
+                                      "animate_in": AgentJobs.describe(d.enter), "animate_out": AgentJobs.describe(d.leave)]
             if let v = d.custom { out["size_pixels"] = v }; if let v = d.angle { out["rotation"] = v }
             if d.kind == .text { out["text"] = d.text } else { out["x2"] = d.x2; out["y2"] = d.y2 }
             return out

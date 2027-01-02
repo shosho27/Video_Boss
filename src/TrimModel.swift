@@ -47,12 +47,13 @@ final class TrimModel: ObservableObject {
     @Published var selectedID: UUID?
     @Published var projectURL: URL?
     @Published var drawingTool: Drawing.Kind?
-    @Published var pen = Pen()
+    @Published var pen = Pen() { didSet { if pen.motion != oldValue.motion { pen.motion.keep() } } }
     @Published var selectedDrawing: UUID? { didSet { if selectedDrawing != nil { selectedFreeze = nil } } }   // one thing at a time
     @Published var selectedFreeze: UUID?
     var lastTune: (what: String, at: Double)?
     @Published var frozen: UUID?         // the freeze being shown while playing
     var frozenFor: Double { get { clock.frozenFor } set { clock.frozenFor = newValue } }   // and for how long already
+    var frozenSince = 0.0                // by the computer's own clock, for smooth animation
     var thawed: UUID?                    // the one that just ended, until something else is shown
     @Published var recording = false
     @Published var gifSide = 480
@@ -61,7 +62,6 @@ final class TrimModel: ObservableObject {
     @Published var sheetMarkers = false
     private(set) var live: LiveExtras?
     var captioner: TranscriptModel?
-    @Published var typeInto: UUID?       // a text that was just placed, ready for its words
     var savedEdits: [ProjectFile.Video] = []
     /// Kept apart because it changes 20 times a second: only what shows the time follows it, not the whole window.
     let clock = PlayClock()
@@ -346,7 +346,7 @@ final class TrimModel: ObservableObject {
         }
         guard let session = AVAssetExportSession(asset: AVURLAsset(url: s.url), presetName: AVAssetExportPresetHighestQuality) else { throw problem }
         session.timeRange = timeRange(s.start, s.end)
-        session.videoComposition = try await Rotation.render(session.asset, turns: s.turns, drawings: s.drawings + s.extras.captionDrawings(), start: s.start, end: s.end)
+        session.videoComposition = try await Rotation.render(session.asset, turns: s.turns, drawings: s.extras.shown(s.drawings) + s.extras.captionDrawings(), start: s.start, end: s.end)
         return session
     }
 
@@ -472,7 +472,7 @@ final class TrimModel: ObservableObject {
         let dir = folder(for: item.url)
         let out = dir.appendingPathComponent(DownloadName.unique(item.url.deletingPathExtension().lastPathComponent + " compressed", in: dir) + ".mp4")
         let source = item.url, start = item.start, turns = item.turns, drawings = item.overlays, shown = Self.shown(item)
-        let segment = item.segment, render = item.extras.reshapes || item.overlays.count > 100
+        let segment = item.segment, render = item.extras.reshapes || item.overlays.count > 100 || item.overlays.contains(where: \.moves)   // ffmpeg can only show a drawing or not
         let target = settings.targetMB, chapters = chapters([item])
         log?.add("Compress \(item.name) to \(String(format: "%.1f", target)) MB: \(summary.text)")
         return { [weak self] in

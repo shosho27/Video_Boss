@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.28.0 - 2027-01-02 (not released)
+Step 3 of `TIMELINE_PLAN.md`, and typing on the video.
+- Drawings animate in and out. Draw on and Draw off are the default, half a second each: arrows, circles and boxes stroke by stroke, text from the left. Also Fade, Slide (four sides), and Overshoot and Bounce for coming in. Draw, Fade and Slide ease in and out, in or out.
+- Set in the panel, separately for in and out, for one drawing, every drawing or new ones. The last choice is remembered. One switch turns animation off for a whole video.
+- Slopes on a band show the in and out times. On the selected band, drag the white dots to change them; one ⌘Z undoes the drag. When a drawing isn't up long enough for both, they share the time.
+- The same in the playing preview and in saved clips, compressed files, splits, GIFs and combined videos. Saved images and contact sheets show drawings complete.
+- Double-click a text to type right on the video. A newly placed text opens the same way. Return makes a new line; Esc or a click elsewhere finishes. One ⌘Z takes back everything typed, and a text left empty goes away.
+- Compress MP4 renders animated drawings first, so it takes longer with them than without.
+- MCP: `animate_in` and `animate_out` on drawings, and `animate` for a whole clip. Drawings sent without them are drawn on and off.
+- Drawings in projects from before this version don't animate until you choose to. Projects from this version open in older ones, which ignore it.
+- Tested with the new `Scripts/ui_checks.sh animation`. Not tested: real game footage. Not yet seen by Shane.
+
 ## 0.27.0 - 2027-01-02 (not released)
 Step 2 of `TIMELINE_PLAN.md`.
 - New panel for settings and lists. H shows and hides it. It starts docked at the right edge; drag its title to float it inside the window, and it remembers its place. A window under 940 points wide has no room to dock it, so there it floats.

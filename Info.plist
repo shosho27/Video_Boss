@@ -7,8 +7,8 @@
 	<key>CFBundleIconFile</key><string>VideoBoss</string>
 	<key>CFBundleName</key><string>Video Boss</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.27.0</string>
-	<key>CFBundleVersion</key><string>29</string>
+	<key>CFBundleShortVersionString</key><string>0.28.0</string>
+	<key>CFBundleVersion</key><string>30</string>
 	<key>LSMinimumSystemVersion</key><string>14.2</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Video Boss uses the microphone when you record a voiceover. Recordings stay on this Mac.</string>

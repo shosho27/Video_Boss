@@ -4,7 +4,7 @@ import CoreImage
 /// Paints drawings and captions onto frames as they are rendered, holding only the pictures on screen at that moment.
 /// Apple's own overlay tool loads every one before it starts, which took gigabytes for a game's worth of captions.
 final class OverlayInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
-    struct Mark { let drawing: Drawing, picture: CGRect, begin: Double, end: Double }
+    struct Mark { let drawing: Drawing, picture: CGRect, begin: Double, end: Double, first: Double, length: Double }
     let timeRange: CMTimeRange, enablePostProcessing = false, containsTweening = true, passthroughTrackID = kCMPersistentTrackID_Invalid
     let requiredSourceTrackIDs: [NSValue]?
     let track: CMPersistentTrackID, transform: CGAffineTransform, natural: CGSize, marks: [Mark]
@@ -53,14 +53,16 @@ final class OverlayRender: NSObject, AVVideoCompositing {
                 let now = request.compositionTime.seconds, showing = plan.marks.indices.filter { now >= plan.marks[$0].begin && now < plan.marks[$0].end }
                 ready = ready.filter { showing.contains($0.key) }
                 for i in showing {
-                    if ready[i] == nil {
-                        let m = plan.marks[i]
-                        do {
-                            ready[i] = .some(try DrawingPainter.image(m.drawing, size: m.picture.size).map { image, at in   // whole pixels stay sharp
-                                CIImage(cgImage: image, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(translationX: m.picture.minX.rounded(.down) + at.minX, y: size.height - m.picture.minY.rounded(.down) - at.maxY))
-                            })
-                        } catch { request.finish(with: error); return }
+                    let m = plan.marks[i], look = m.drawing.moves ? m.drawing.look(after: now - m.first, of: m.length) : .full
+                    func made() throws -> CIImage? {
+                        try DrawingPainter.image(m.drawing, look, size: m.picture.size).map { image, at in   // whole pixels stay sharp
+                            CIImage(cgImage: image, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(translationX: m.picture.minX.rounded(.down) + at.minX, y: size.height - m.picture.minY.rounded(.down) - at.maxY))
+                        }
                     }
+                    do {
+                        if look != .full { if let image = try made() { picture = image.composited(over: picture) }; continue }   // on its way in or out: new for every frame
+                        if ready[i] == nil { ready[i] = .some(try made()) }
+                    } catch { request.finish(with: error); return }
                     if let image = ready[i] ?? nil { picture = image.composited(over: picture) }
                 }
                 context.render(picture.cropped(to: full), to: out, bounds: full, colorSpace: nil)

@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.27.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.28.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -51,7 +51,12 @@ cloud service, nothing to install besides the app.
   remembered. The lists of markers, drawings, freezes, voiceovers and captions are below. Drag its title to float it anywhere in the window,
   or to the right edge to dock it beside the video.
 - **Draw** arrows, circles, boxes and text on the video. Each shows while its frame is frozen, then goes away, and is kept in every saved video and
-  image. Drag a drawing to move it; ⌘Z undoes and Delete removes.
+  image. Drag a drawing to move it; ⌘Z undoes and Delete removes. **Double-click a text** to type on the video itself; Return starts a new
+  line, and a click elsewhere or Esc finishes.
+- **Animation:** drawings are drawn on stroke by stroke, like a coach on a whiteboard, and off again; text writes in from the left. In the panel,
+  **Comes in** can also be Fade, Slide, Overshoot or Bounce, from any side, and **Goes away** Fade or Slide, each with its own time and easing. What you
+  choose is used for the next drawing too. Select a drawing and drag the white dots on its band to change the times. **Animate drawings in
+  this video** turns all of it off. Paused, and in saved images, drawings show complete.
 - **Freeze** the frame on screen for 1 to 60 seconds, for example while a drawing explains it. Drawing something freezes its frame for 3 seconds
   by itself; drag its edge or set the length in the panel, or change or turn off the default in the **Freeze** menu under **When I draw**. The video is silent during a freeze.
 - **Voiceover:** **Record voice** plays the video (muted, so it isn't picked up) while you talk, or **Audio file…** adds a

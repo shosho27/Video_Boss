@@ -270,9 +270,33 @@ struct EditTimeline: View {
         .overlay(alignment: .trailing) {
             if ends, width > 30 { grip(.black.opacity(0.55), 10).gesture(edit(per) { $0.stretchDrawing(b.id, by: $1, snap: snap) } said: { said($0, b) }) }
         }
+        .overlay(alignment: .topLeading) { if drawing, !item.extras.still { ramps(b, per, width, chosen, CGFloat((b.from - item.viewStart) / per) - left) } }
         .allowsHitTesting(!model.busy)
         .help(drawing ? "\(b.label). Click to select, drag to move it, or drag its right end to change how long it shows" : "Voiceover \(b.label). Drag to move it")
         .offset(x: min(left, w - 18), y: Double(b.lane) * Self.lane)
+    }
+    /// Slopes at a band's ends, as long as it takes to come in and go away. On the selected one their dots can be dragged.
+    @ViewBuilder private func ramps(_ b: Band, _ per: Double, _ width: CGFloat, _ chosen: Bool, _ start: CGFloat) -> some View {
+        if let d = item.drawings.first(where: { $0.id == b.id }), d.moves {
+            let r = d.ramps(b.to - b.from), h = Self.lane - 2, stop = start + CGFloat((b.to - b.from) / per), a = CGFloat(r.enter / per), z = CGFloat(r.leave / per)
+            ZStack(alignment: .topLeading) {
+            Path { p in
+                if a > 0 { p.move(to: CGPoint(x: start, y: 0)); p.addLine(to: CGPoint(x: start + a, y: 0)); p.addLine(to: CGPoint(x: start, y: h)); p.closeSubpath() }
+                if z > 0 { p.move(to: CGPoint(x: stop, y: 0)); p.addLine(to: CGPoint(x: stop - z, y: 0)); p.addLine(to: CGPoint(x: stop, y: h)); p.closeSubpath() }
+            }.fill(.black.opacity(0.28)).frame(width: width, height: h).clipShape(RoundedRectangle(cornerRadius: 3)).allowsHitTesting(false)
+            if chosen, width > 60 {
+                if a > 0, start + a > 0, start + a < width { dot(b, per, false).offset(x: start + a - 7) }
+                if z > 0, stop - z > 0, stop - z < width { dot(b, per, true).offset(x: min(stop - z, width - 16) - 7) }   // clear of the grip
+            }
+            }.frame(width: width, height: h, alignment: .topLeading)
+        }
+    }
+    private func dot(_ b: Band, _ per: Double, _ leaving: Bool) -> some View {
+        Circle().fill(.white).overlay(Circle().stroke(.black.opacity(0.7), lineWidth: 1)).frame(width: 8, height: 8).frame(width: 14, height: 12).contentShape(Rectangle())
+            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .help(leaving ? "Drag to change how long it takes to go away" : "Drag to change how long it takes to come in")
+            .gesture(edit(per) { $0.stretchRamp(b.id, leaving: leaving, by: $1) } said: { m in
+                let d = m.drawings.first { $0.id == b.id }; return String(format: leaving ? "Goes away in %.2f seconds." : "Comes in over %.2f seconds.", (leaving ? d?.leave : d?.enter)?.seconds ?? 0) })
     }
     private func choose(_ b: Band) {
         if let d = item.drawings.first(where: { $0.id == b.id }) { model.selectedDrawing = d.id; model.seek(d.start) }

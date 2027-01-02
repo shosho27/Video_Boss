@@ -34,17 +34,18 @@ struct Extras: Codable, Equatable, Sendable {
     enum Place: String, Codable, CaseIterable, Identifiable, Sendable { case bottom = "Bottom", top = "Top"; var id: String { rawValue } }
     var freezes: [Freeze] = [], voices: [Voice] = [], sound = Voice.Sound.lower
     var captions: [Caption] = [], showCaptions = true, place = Place.bottom, size = Drawing.Size.medium
+    var still = false                // drawings don't animate in this clip, whatever they say themselves
 
     init() {}
-    private enum CodingKeys: String, CodingKey { case freezes, voices, sound, captions, showCaptions, place, size }
+    private enum CodingKeys: String, CodingKey { case freezes, voices, sound, captions, showCaptions, place, size, still }
     init(from d: Decoder) throws {   // anything missing keeps its default
         let c = try d.container(keyedBy: CodingKeys.self)
         freezes = try c.decodeIfPresent([Freeze].self, forKey: .freezes) ?? []; voices = try c.decodeIfPresent([Voice].self, forKey: .voices) ?? []
         sound = try c.decodeIfPresent(Voice.Sound.self, forKey: .sound) ?? .lower; captions = try c.decodeIfPresent([Caption].self, forKey: .captions) ?? []
         showCaptions = try c.decodeIfPresent(Bool.self, forKey: .showCaptions) ?? true
-        place = try c.decodeIfPresent(Place.self, forKey: .place) ?? .bottom; size = try c.decodeIfPresent(Drawing.Size.self, forKey: .size) ?? .medium
+        place = try c.decodeIfPresent(Place.self, forKey: .place) ?? .bottom; still = try c.decodeIfPresent(Bool.self, forKey: .still) ?? false; size = try c.decodeIfPresent(Drawing.Size.self, forKey: .size) ?? .medium
     }
-    var isEmpty: Bool { freezes.isEmpty && voices.isEmpty && captions.isEmpty }
+    var isEmpty: Bool { freezes.isEmpty && voices.isEmpty && captions.isEmpty && !still }
     /// Freezes and voiceovers change the clip's length or sound, so it can't be saved straight from the source.
     var reshapes: Bool { !freezes.isEmpty || !voices.isEmpty }
     /// For telling whether something changed: ids and bookmarks don't count.
@@ -105,7 +106,7 @@ enum CaptionFile {
 
 extension TrimItem {
     /// Drawings with the captions on top.
-    var overlays: [Drawing] { drawings + extras.captionDrawings() }
+    var overlays: [Drawing] { extras.shown(drawings) + extras.captionDrawings() }
     /// How long the saved clip runs, freezes included.
     var savedLength: Double { length + extras.frozen(from: start, to: end) }
     var segment: Segment { Segment(url: url, start: start, end: end, turns: turns, markers: savedMarkers, drawings: drawings, extras: extras) }

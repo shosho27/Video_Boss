@@ -2,7 +2,14 @@ import SwiftUI
 import AppKit
 
 /// What a new drawing starts with. Changing the selected drawing changes this too, so the next one matches.
-struct Pen: Equatable { var hex = Drawing.Ink.red.hex, line: Double?, text: Double? }
+struct Pen: Equatable { var hex = Drawing.Ink.red.hex, line: Double?, text: Double?, motion = Motions.kept }
+
+/// How new drawings come in and go away. Remembered by the app; drawn on and off unless it was changed.
+struct Motions: Codable, Equatable {
+    var enter: Motion? = Motion(), leave: Motion? = Motion()
+    static var kept: Motions { UserDefaults.standard.data(forKey: "drawMotion").flatMap { try? JSONDecoder().decode(Motions.self, from: $0) }.map { Motions(enter: $0.enter?.checked(leaving: false), leave: $0.leave?.checked(leaving: true)) } ?? Motions() }
+    func keep() { if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: "drawMotion") } }
+}
 
 /// The colors to pick from. They belong to the app, not to a project.
 @MainActor
@@ -118,6 +125,7 @@ struct FloatingPanel: View {
                 Swatches(model: model, now: model.pen.hex)
                 Dial("Thickness", model.pen.line ?? Drawing.Size.medium.points(.arrow), Drawing.lines) { model.pen.line = $0 }
                 Dial("Text size", model.pen.text ?? Drawing.Size.medium.points(.text), Drawing.fonts) { model.pen.text = $0 }
+                MotionSettings(item: item, model: model, d: nil)
                 Text("Click a drawing or a freeze to change it.").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -184,13 +192,12 @@ private struct DrawingSettings: View {
     let d: Drawing
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
-    @FocusState private var typing: Bool
 
     var body: some View {
         let f = item.marks.freeze(on: d.start)
         VStack(alignment: .leading, spacing: 10) {
             if d.kind == .text {
-                TextField("Words to show", text: Binding(get: { item.drawings.first { $0.id == d.id }?.text ?? "" }, set: { v in model.tuneDrawing(d.id, "words") { $0.text = v } })).textFieldStyle(.roundedBorder).focused($typing).onSubmit { NSApp.keyWindow?.makeFirstResponder(nil) }
+                TextField("Words to show", text: Binding(get: { item.drawings.first { $0.id == d.id }?.text ?? "" }, set: { v in model.tuneDrawing(d.id, "words") { $0.text = v } })).textFieldStyle(.roundedBorder).onSubmit { NSApp.keyWindow?.makeFirstResponder(nil) }
             }
             Swatches(model: model, now: d.paintHex)
             Dial(d.kind == .text ? "Text size" : "Thickness", d.points, d.kind == .text ? Drawing.fonts : Drawing.lines) { v in
@@ -213,12 +220,65 @@ private struct DrawingSettings: View {
                     model.tuneDrawing(d.id, "end") { $0.end = min(max(item.duration, $0.start + Marks.shortest), $0.start + max(Marks.shortest, v)) }
                 }
             }
+            MotionSettings(item: item, model: model, d: d)
             Button("Remove \(d.kind.rawValue.lowercased())") { _ = model.removeDrawing(d.id) }.controlSize(.small)
         }
-        .onAppear { type() }.onChange(of: model.typeInto) { type() }
     }
-    /// Text that was just placed is ready for its words.
-    private func type() { if model.typeInto == d.id { DispatchQueue.main.async { typing = true; model.typeInto = nil } } }
+}
+
+/// How the selected drawing, or else every new one, comes in and goes away.
+private struct MotionSettings: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+    let d: Drawing?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            HStack {
+                Text("Animation").fontWeight(.semibold); Spacer()
+                if let d { Button { play(d) } label: { Label("Play", systemImage: "play.fill") }.help("Plays from this drawing's start") }
+            }
+            part("Comes in", false); part("Goes away", true)
+            if let d, item.drawings.count > 1 {
+                Button("Use for every drawing") { model.tune("all motion") { m in for i in m.drawings.indices { m.drawings[i].enter = d.enter; m.drawings[i].leave = d.leave } } }
+                    .help("Gives every drawing in this video this animation")
+            }
+            Toggle("Animate drawings in this video", isOn: Binding(get: { !item.extras.still }, set: { on in model.tune("still") { $0.extras.still = !on } }))
+                .toggleStyle(.checkbox).help("Off, every drawing in this video is simply there and gone. Their settings are kept")
+        }
+    }
+    @ViewBuilder private func part(_ name: String, _ leaving: Bool) -> some View {
+        let now = d.map { leaving ? $0.leave : $0.enter } ?? (leaving ? model.pen.motion.leave : model.pen.motion.enter)
+        HStack {
+            Text(name).frame(width: Dial.label, alignment: .leading)
+            Menu(now.map { title($0.style, leaving) } ?? "None") {
+                ForEach(leaving ? Motion.Style.leaving : Motion.Style.allCases) { s in Button(title(s, leaving)) { set(leaving) { var m = $0 ?? Motion(); m.style = s; return m } } }
+                Divider()
+                Button("None") { set(leaving) { _ in nil } }
+            }.fixedSize().accessibilityLabel(name)
+            if let m = now, m.style.travels {
+                Menu("\(leaving ? "To" : "From") \(m.side.rawValue.lowercased())") { ForEach(Motion.Side.allCases) { s in Button(s.rawValue) { set(leaving) { var m = $0 ?? Motion(); m.side = s; return m } } } }.fixedSize()
+            }
+            Spacer(minLength: 0)
+        }
+        if let m = now {
+            Dial("Takes", m.seconds, Motion.times.lowerBound...3, most: Motion.times.upperBound, decimals: 1, unit: "s") { v in set(leaving) { var m = $0 ?? Motion(); m.seconds = v; return m } }
+            if m.style != .overshoot, m.style != .bounce {
+                HStack {
+                    Text("Easing").frame(width: Dial.label, alignment: .leading)
+                    Menu(m.ease.label) { ForEach(Motion.Ease.allCases) { e in Button(e.label) { set(leaving) { var m = $0 ?? Motion(); m.ease = e; return m } } } }.fixedSize()
+                }
+            }
+        }
+    }
+    private func title(_ s: Motion.Style, _ leaving: Bool) -> String { s == .draw ? (leaving ? "Draw off" : "Draw on") : s.rawValue }
+    /// The selected drawing and the next new one.
+    private func set(_ leaving: Bool, _ change: (Motion?) -> Motion?) {
+        if let d { model.tuneDrawing(d.id, leaving ? "leave" : "enter") { x in if leaving { x.leave = change(x.leave); model.pen.motion.leave = x.leave } else { x.enter = change(x.enter); model.pen.motion.enter = x.enter } } }
+        else if leaving { model.pen.motion.leave = change(model.pen.motion.leave) } else { model.pen.motion.enter = change(model.pen.motion.enter) }
+    }
+    private func play(_ d: Drawing) { model.stopPlayback(); model.seek(d.start); model.stopAtRangeEnd(nil); model.player.play() }
 }
 
 /// A slider and a number box for the same value. The box can go past the slider, up to `most`.
