@@ -12,8 +12,9 @@
 # animation = drawings coming in and going away, in the preview and in every saved file, and typing words on the video.
 # timeline = dragging freezes and bands, flags, and the white line, compared with the saved video.
 # razor = cutting, taking pieces out with and without a gap, playing over them, and every saved file frame by frame.
+# shuttle = J, K and L over freezes, at every speed and both ways.
 # close = the real app asking to save when its window closes or it quits.
-# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras|zoom|timeline|panel|animation|razor|close ["dist/Video Boss.app"]
+# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras|zoom|timeline|panel|animation|razor|close|shuttle ["dist/Video Boss.app"]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SUITE="$1"; APP="${2:-dist/Video Boss.app}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT

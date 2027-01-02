@@ -161,7 +161,7 @@ struct DrawingCanvas: NSViewRepresentable {
         func looks() -> [(Drawing, Look)] {
             guard let item, let model, playing else { return visible().map { ($0, .full) } }
             let m = item.marks; var t = model.player.currentTime().seconds, p: Double
-            if let f = m.freezes.first(where: { $0.id == model.frozen }) { t = f.at; p = m.place(f.at) + min(f.seconds, ProcessInfo.processInfo.systemUptime - model.frozenSince) }
+            if let f = m.freezes.first(where: { $0.id == model.frozen }) { t = f.at; p = m.place(f.at) + model.heldFor(f) }
             else {
                 if !t.isFinite { t = model.playhead }
                 if let f = m.freezes.first(where: { $0.id == model.thawed }), abs(t - f.at) < Marks.near { p = m.place(f.at) + f.seconds + max(0, t - f.at) } else { p = m.place(t) }

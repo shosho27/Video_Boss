@@ -183,6 +183,9 @@ struct EditTimeline: View {
     @ObservedObject var model: TrimModel
     @State private var held: (marks: Marks, perPoint: Double)?
     static let video = 64.0, lane = 20.0, flags = 20.0, wide = 30.0   // a freeze narrower than `wide` gets a flag
+    static let thin: CGFloat = 4, easy: CGFloat = 18   // the least that's drawn, and the least that can be clicked
+    /// Where something is drawn. One rule for the bars, the flags and the freezes, so what lasts equally long looks equally long.
+    static func bar(_ from: CGFloat, _ to: CGFloat, _ w: CGFloat) -> (x: CGFloat, width: CGFloat) { let width = max(thin, to - from); return (max(0, min(from, w - width)), width) }
     private let handle: CGFloat = 12
 
     static func bandsHeight(_ item: TrimItem) -> Double { Double((Band.all(item.marks).map(\.lane).max() ?? -1) + 1) * lane }
@@ -251,7 +254,7 @@ struct EditTimeline: View {
 
     /// A freeze in the video row, as wide as it lasts.
     private func piece(_ f: Freeze, _ m: Marks, _ px: @escaping (Double) -> CGFloat, _ h: Double, _ w: CGFloat) -> some View {
-        let p = m.place(f.at), left = px(p), width = max(3, px(p + f.seconds) - left), roomy = width >= Self.wide, per = item.viewSpan / Double(w)
+        let p = m.place(f.at), (left, width) = Self.bar(px(p), px(p + f.seconds), w), roomy = width >= Self.wide, per = item.viewSpan / Double(w)
         return ZStack {
             Rectangle().fill(Color(red: 0.55, green: 0.83, blue: 0.96)).overlay(Rectangle().strokeBorder(Color(red: 0.16, green: 0.52, blue: 0.72), lineWidth: roomy ? 1.5 : 0))
             if model.chosenFreeze?.id == f.id { Rectangle().strokeBorder(.white, lineWidth: 3) }
@@ -278,30 +281,30 @@ struct EditTimeline: View {
     // MARK: Bands
 
     private func band(_ b: Band, _ px: (Double) -> CGFloat, _ w: CGFloat, _ span: Double) -> some View {
-        let left = px(b.from), width = max(18, px(b.to) - left), per = span / Double(w), snap = per * 6, drawing = b.row != .voice
+        let (left, width) = Self.bar(px(b.from), px(b.to), w), hit = max(Self.easy, width), at = max(0, min(left, w - hit)), per = span / Double(w), snap = per * 6, drawing = b.row != .voice
         let chosen = model.selectedDrawing == b.id, ends = drawing && b.to <= item.viewEnd + 1e-6
         return HStack(spacing: 4) {
-            Image(systemName: b.symbol).font(.system(size: 10, weight: .bold)).frame(width: 12)
+            if width >= 16 { Image(systemName: b.symbol).font(.system(size: 10, weight: .bold)).frame(width: 12) }
             if width > 44 {
                 if let ink = b.ink { Circle().fill(ink).overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1)).frame(width: 8, height: 8) }
                 Text(b.label).font(.caption).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.black.opacity(0.8)).padding(.leading, 3).padding(.trailing, width > 44 ? 8 : 0)
+        .foregroundStyle(.black.opacity(0.8)).padding(.leading, width >= 16 ? 3 : 0).padding(.trailing, width > 44 ? 8 : 0)
         .frame(width: width, height: Self.lane - 2, alignment: .leading).clipped()
         .background(Band.color(b.row), in: RoundedRectangle(cornerRadius: 3))
         .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(chosen ? Color.white : .black.opacity(0.35), lineWidth: chosen ? 2 : 1))
-        .contentShape(Rectangle())
+        .offset(x: left - at).frame(width: hit, height: Self.lane - 2, alignment: .leading).contentShape(Rectangle())
         .onTapGesture { choose(b) }
         .gesture(edit(per) { m, p in if drawing { m.moveDrawing(b.id, by: p, snap: snap) } else { m.moveVoice(b.id, by: p) } } said: { said($0, b) })
         .overlay(alignment: .trailing) {
             if ends, width > 30 { grip(.black.opacity(0.55), 10).gesture(edit(per) { $0.stretchDrawing(b.id, by: $1, snap: snap) } said: { said($0, b) }) }
         }
-        .overlay(alignment: .topLeading) { if drawing, !item.extras.still { ramps(b, per, width, chosen, CGFloat((b.from - item.viewStart) / per) - left) } }
+        .overlay(alignment: .topLeading) { if drawing, !item.extras.still { ramps(b, per, width, chosen, CGFloat((b.from - item.viewStart) / per) - left).offset(x: left - at) } }
         .allowsHitTesting(!model.busy)
         .help(drawing ? "\(b.label). Click to select, drag to move it, or drag its right end to change how long it shows" : "Voiceover \(b.label). Drag to move it")
-        .offset(x: min(left, w - 18), y: Double(b.lane) * Self.lane)
+        .offset(x: at, y: Double(b.lane) * Self.lane)
     }
     /// Slopes at a band's ends, as long as it takes to come in and go away. On the selected one their dots can be dragged.
     @ViewBuilder private func ramps(_ b: Band, _ per: Double, _ width: CGFloat, _ chosen: Bool, _ start: CGFloat) -> some View {
@@ -358,25 +361,30 @@ struct EditTimeline: View {
 
     // MARK: Flags
 
-    struct Flag: Identifiable { var id: UUID, freezes: [Freeze], x: CGFloat; var width: CGFloat { freezes.count == 1 ? 64 : 82 } }
-    /// Freezes too narrow to grab, those close together as one.
+    struct Flag: Identifiable { var id: UUID, freezes: [Freeze], x: CGFloat }
+    /// Freezes too narrow to grab, those too close to click apart as one.
     static func flags(_ m: Marks, _ item: TrimItem, _ w: CGFloat) -> [Flag] {
         var out: [Flag] = []
         for f in m.freezes where item.shows(m.place(f.at)) && f.seconds / item.viewSpan * Double(w) < wide {
             let x = CGFloat((m.place(f.at) - item.viewStart) / item.viewSpan) * w
-            if let last = out.last, x < last.x + last.width + 4 { out[out.count - 1].freezes.append(f) } else { out.append(Flag(id: f.id, freezes: [f], x: x)) }
+            if let last = out.last, x < last.x + easy + 4 { out[out.count - 1].freezes.append(f) } else { out.append(Flag(id: f.id, freezes: [f], x: x)) }
         }
         return out
     }
     private func flags(_ m: Marks, _ px: @escaping (Double) -> CGFloat, _ w: CGFloat, _ span: Double) -> some View {
         ForEach(Self.flags(m, item, w)) { f in
+            let bars = f.freezes.map { z in (id: z.id, at: Self.bar(px(m.place(z.at)), px(m.place(z.at) + z.seconds), w)) }
+            let end = bars.map { $0.at.x + $0.at.width }.max() ?? 0, hit = max(Self.easy, end - bars[0].at.x), at = max(0, min(bars[0].at.x, w - hit))
             Button { item.zoomIn(on: f.freezes, width: Double(w)); model.seek(f.freezes[0].at); model.selectedDrawing = nil; model.selectedFreeze = f.freezes[0].id } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "snowflake").font(.system(size: 10, weight: .bold))
-                    Text(f.freezes.count == 1 ? "Freeze" : "\(f.freezes.count) freezes").font(.caption2.bold()).lineLimit(1)
-                }.foregroundStyle(Color(red: 0.05, green: 0.27, blue: 0.42)).frame(width: f.width, height: 17).background(Color(red: 0.55, green: 0.83, blue: 0.96), in: RoundedRectangle(cornerRadius: 3))
-            }.buttonStyle(.plain).help("Click to zoom in, where you can drag \(f.freezes.count == 1 ? "this freeze" : "these freezes")")
-                .offset(x: min(f.x, w - f.width), y: 1)
+                ZStack(alignment: .topLeading) {
+                    ForEach(bars, id: \.id) { b in
+                        RoundedRectangle(cornerRadius: min(3, b.at.width / 3)).fill(Color(red: 0.55, green: 0.83, blue: 0.96))
+                            .overlay { if b.at.width >= 14 { Image(systemName: "snowflake").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(red: 0.05, green: 0.27, blue: 0.42)) } }
+                            .frame(width: b.at.width, height: 17).offset(x: b.at.x - at)
+                    }
+                }.frame(width: hit, height: 17, alignment: .topLeading).contentShape(Rectangle())
+            }.buttonStyle(.plain).help((f.freezes.count == 1 ? "Freeze" : "\(f.freezes.count) freezes") + ". Click to zoom in, where you can drag \(f.freezes.count == 1 ? "it" : "them")")
+                .offset(x: at, y: 1)
         }
     }
 }

@@ -10,7 +10,6 @@ final class LiveExtras: NSObject {
     private var freezeWatch: Any?
     private var thaw: Task<Void, Never>?
     private var players: [(voice: Voice, player: AVAudioPlayer)] = []
-    private var passed: UUID?                    // the freeze that was just shown, so playing on doesn't repeat it
     private(set) var recorder: AVAudioRecorder?
     private var recordingStart = 0.0, recordingFor: UUID?, wasMuted = false
 
@@ -23,8 +22,8 @@ final class LiveExtras: NSObject {
         guard let model else { return }
         let rate = model.player.rate
         armSkips(rate)
+        if rate != 0 { armFreezes() } else if model.frozen == nil { last = nil }
         if rate == 1 {
-            armFreezes()
             if model.frozen == nil, players.isEmpty || !players.contains(where: { $0.player.isPlaying }) { startVoices() }
         } else if model.frozen == nil { stopVoices(); if rate == 0, recorder != nil { stopRecording() } }
     }
@@ -37,45 +36,68 @@ final class LiveExtras: NSObject {
 
     // MARK: Freezes
 
+    private var last: Double?, target: Double?, direction: Float = 0, jumps = 0, settling = false   // where playing was a moment ago; nil right after a jump
+
+    /// At any speed, either way. Where playing goes past a freeze is checked here and 20 times a second, because at 8× one alone can be late.
     private func armFreezes() {
-        guard let model, let item = model.selected else { return }
+        guard let model, let item = model.selected, model.frozen == nil else { return }
         if let w = freezeWatch { model.player.removeTimeObserver(w); freezeWatch = nil }
-        let now = self.now, list = item.marks.freezes
-        // Playing from the frozen frame itself starts with the freeze.
-        if let f = list.first(where: { abs($0.at - now) < 0.01 && $0.id != passed }) { hold(f); return }
-        passed = nil
-        let times = list.filter { $0.at > now + 0.005 }.map { NSValue(time: CMTime(seconds: $0.at, preferredTimescale: 1_000_000)) }
-        guard !times.isEmpty else { return }
-        freezeWatch = model.player.addBoundaryTimeObserver(forTimes: times, queue: .main) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, let model = self.model, model.player.rate == 1, let item = model.selected else { return }
-                let t = model.player.currentTime().seconds
-                if let f = item.marks.freezes.filter({ abs($0.at - t) < 0.2 }).min(by: { abs($0.at - t) < abs($1.at - t) }) { self.hold(f) }
-            }
+        let rate = model.player.rate, list = item.marks.freezes; guard rate != 0, !settling else { return }
+        if last == nil {
+            let now = target ?? self.now; last = now; target = nil
+            // Playing from the frozen frame itself starts with the freeze. Backward, the freeze comes after it.
+            if rate > 0, let f = list.first(where: { abs($0.at - now) < 0.01 }) { hold(f); return }
+        } else if direction * rate < 0 { last = now }
+        direction = rate
+        guard !list.isEmpty else { return }
+        freezeWatch = model.player.addBoundaryTimeObserver(forTimes: list.map { NSValue(time: CMTime(seconds: $0.at, preferredTimescale: 1_000_000)) }, queue: .main) { [weak self] in
+            MainActor.assumeIsolated { if let self, let m = self.model { _ = self.pass(m.player.currentTime().seconds) } }
         }
     }
+    /// Holds on the first freeze between here and a moment ago. True when it does.
+    func pass(_ t: Double) -> Bool {
+        guard let model, let item = model.selected, model.frozen == nil, !settling, !skipping, t.isFinite, let before = last else { return false }
+        let rate = model.player.rate; guard rate != 0, rate * direction > 0 else { return false }
+        let list = item.marks.freezes, hit = rate > 0 ? list.filter { $0.at > before + 0.005 && $0.at <= t + 0.005 }.min { $0.at < $1.at } : list.filter { $0.at < before - 0.005 && $0.at >= t - 0.005 }.max { $0.at < $1.at }
+        if let hit { hold(hit); return true }
+        last = rate > 0 ? max(before, t) : min(before, t); return false
+    }
+    /// Playing goes on from somewhere else. What lies between isn't passed.
+    func jump(to t: Double) -> Int {
+        last = nil; target = t; settling = true; jumps += 1; let n = jumps
+        Task { try? await Task.sleep(nanoseconds: 3_000_000_000); landed(n) }   // in case the player never says so
+        return n
+    }
+    func landed(_ n: Int) { if n == jumps, settling { settling = false; armFreezes() } }
 
     private func hold(_ f: Freeze) {
         guard let model, model.frozen == nil else { return }
-        model.frozenFor = 0; model.frozenSince = ProcessInfo.processInfo.systemUptime; model.frozen = f.id; model.player.pause()
-        model.player.seek(to: CMTime(seconds: f.at, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero); model.playhead = f.at
-        startVoicesIfNeeded()
+        let rate = model.player.rate
+        model.frozenRate = rate; model.frozenFrom = rate < 0 ? f.seconds : 0; model.frozenFor = model.frozenFrom; model.frozenSince = ProcessInfo.processInfo.systemUptime; model.frozen = f.id; model.player.pause()
+        model.player.seek(to: CMTime(seconds: f.at, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero); model.playhead = f.at; last = f.at
+        if rate == 1 { startVoicesIfNeeded() } else { stopVoices() }
         thaw = Task { [weak self] in
-            let began = ProcessInfo.processInfo.systemUptime
-            while !Task.isCancelled {
-                let left = f.seconds - (ProcessInfo.processInfo.systemUptime - began); guard left > 0 else { break }
-                self?.model?.frozenFor = f.seconds - left
+            while !Task.isCancelled, let model = self?.model {
+                let at = model.heldFor(f), rate = Double(model.frozenRate), left = (rate < 0 ? at : f.seconds - at) / abs(rate); guard left > 0 else { break }
+                model.frozenFor = at
                 try? await Task.sleep(nanoseconds: UInt64(min(0.05, left) * 1e9))
             }
             guard !Task.isCancelled, let self, let model = self.model, model.frozen == f.id else { return }
-            self.passed = f.id; model.thawed = f.id; model.frozen = nil; self.thaw = nil
-            model.player.play()
+            let rate = model.frozenRate
+            model.thawed = rate > 0 ? f.id : nil; model.frozen = nil; self.thaw = nil; self.direction = rate
+            model.player.rate = rate
         }
+    }
+    /// J and L during a freeze: on from where it is, at another speed or back the other way.
+    func change(_ rate: Float) {
+        guard let model, let f = model.selected?.extras.freezes.first(where: { $0.id == model.frozen }) else { return }
+        model.frozenFrom = model.heldFor(f); model.frozenSince = ProcessInfo.processInfo.systemUptime; model.frozenRate = rate; model.speed = rate
+        if rate == 1 { startVoices() } else { stopVoices() }
     }
     /// Ends a freeze without playing on.
     func stop() {
         guard let model else { return }
-        thaw?.cancel(); thaw = nil; passed = nil; model.thawed = nil
+        thaw?.cancel(); thaw = nil; last = nil; target = nil; model.thawed = nil
         let held = model.frozen != nil; model.frozen = nil
         if held { stopVoices(); if recorder != nil { stopRecording() } }
     }
@@ -103,7 +125,7 @@ final class LiveExtras: NSObject {
         }
         skipping = true; model.playhead = to
         model.player.seek(to: CMTime(seconds: to, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { guard let self else { return }; self.skipping = false; if self.model?.player.rate == 1 { self.armFreezes() } } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { guard let self else { return }; self.skipping = false; self.last = nil; self.armFreezes() } }
         }
         return true
     }
@@ -114,10 +136,11 @@ final class LiveExtras: NSObject {
     private func startVoices() {
         stopVoices()
         guard let model, recorder == nil, let item = model.selected else { return }
-        let now = self.now, e = item.extras
+        // Joining during a freeze, or right after one, that much has been said already
+        let now = self.now, e = item.extras, f = e.freezes.first { $0.id == (model.frozen ?? model.thawed) && abs($0.at - now) < 0.03 }, gone = f.map { model.frozen == nil ? $0.seconds : model.heldFor($0) } ?? 0
         for v in e.voices {
             guard let p = try? AVAudioPlayer(contentsOf: v.url) else { continue }
-            let at = VoiceMix.offset(v, e, clipStart: now)   // negative: it began this long ago
+            let at = VoiceMix.offset(v, e, clipStart: now) - gone   // negative: it began this long ago
             if at <= 0 { guard -at < p.duration else { continue }; p.currentTime = -at; p.play() } else { p.prepareToPlay(); p.play(atTime: p.deviceCurrentTime + at) }
             players.append((v, p))
         }

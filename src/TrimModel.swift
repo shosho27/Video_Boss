@@ -60,6 +60,8 @@ final class TrimModel: ObservableObject {
     @Published var frozen: UUID?         // the freeze being shown while playing
     var frozenFor: Double { get { clock.frozenFor } set { clock.frozenFor = newValue } }   // and for how long already
     var frozenSince = 0.0                // by the computer's own clock, for smooth animation
+    var frozenFrom = 0.0, frozenRate: Float = 1   // how far into the freeze it was then, and the speed it goes by. Backward is negative
+    func heldFor(_ f: Freeze) -> Double { min(f.seconds, max(0, frozenFrom + Double(frozenRate) * (ProcessInfo.processInfo.systemUptime - frozenSince))) }
     var thawed: UUID?                    // the one that just ended, until something else is shown
     @Published var recording = false
     @Published var gifSide = 480
@@ -117,10 +119,10 @@ final class TrimModel: ObservableObject {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.live?.skip(at: t.seconds) != true { self.playhead = t.seconds }
+                if self.frozen == nil, self.live?.pass(t.seconds) != true, self.live?.skip(at: t.seconds) != true { self.playhead = t.seconds }
                 self.isPlaying = self.player.rate != 0
                 self.live?.balance()
-                if self.speed != self.player.rate { self.speed = self.player.rate }
+                let speed = self.frozen == nil ? self.player.rate : self.frozenRate; if self.speed != speed { self.speed = speed }
             }
         }
     }
@@ -305,7 +307,8 @@ final class TrimModel: ObservableObject {
     func seek(_ t: Double) {
         live?.stop()
         let t = selected.map { $0.extras.landing(t, in: $0.duration) } ?? t   // never on a part that was taken out
-        player.seek(to: CMTime(seconds: t, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero)
+        let jump = live?.jump(to: t)
+        player.seek(to: CMTime(seconds: t, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let jump { self?.live?.landed(jump) } } } }
         playhead = t
     }
 

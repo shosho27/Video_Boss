@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.1 - 2027-01-02 (not released)
+Two things Shane ran into on the timeline.
+- Playing with J and L stops on freezes at every speed, forward and backward. Before, only normal speed did. The freeze goes by as fast as the rest: 3 seconds take 1.5 at 2×.
+- During a freeze, L goes faster, J turns around and K stops. Jumping to a place before a freeze while playing now stops on it too.
+- A freeze's blue label above the video is exactly as wide as the freeze, like its arrow or text. It used to be as wide as its words. All of them get narrower together when zooming out, and stay easy to click.
+- Tested with all 21 check suites, `Scripts/ui_checks.sh shuttle` being new. Not yet seen by Shane.
+
 ## 0.30.0 - 2027-01-02 (not released)
 Projects whose video has moved, reported by Shane.
 - Opening a project whose video can't be found asks where it is and says which edits are waiting. Show it the video, whatever its name is now, and every edit goes back on it. Others missing from the same folder are found along with it.

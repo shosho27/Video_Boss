@@ -106,7 +106,20 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
         t.add([long]); while t.items.count < 2 || t.items[1].thumbnails.isEmpty { await wait(0.05) }; let l = t.items[1]; t.select(l.id); await wait(0.3)
         for s in [100.0, 104, 109, 400] { t.seek(s); t.addDrawing(Drawing(kind: .arrow, x1: 0.2, y1: 0.2, x2: 0.6, y2: 0.6, start: s, end: s + 3)) }; await wait(0.3); picture(".long.png")
         let fl = EditTimeline.flags(l.marks, l, strip().width); check("narrow freezes get flags, close ones share one", fl.map(\.freezes.count) == [3, 1], fl.map(\.freezes.count))
-        @MainActor func flag(_ k: Int) -> NSPoint { let q = EditTimeline.flags(l.marks, l, strip().width)[k]; return NSPoint(x: strip().minX + q.x + 20, y: strip().maxY + 11) }
+        // Measured in the picture: the arrow, its freeze's flag and the freeze in the video are equally wide, however far zoomed out
+        @MainActor func drawn() -> [Double] {
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep); let s = Double(rep.pixelsWide) / view.bounds.width, p = l.marks.place(400), mid = spot(p + 1.5, lane: 0), r = strip()
+            return [mid.y - 6.5, r.maxY + 4, r.midY + 25].map { up in   // below the symbols
+                let y = Int((view.bounds.height - up) * s); func c(_ x: Int) -> [Double] { rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB).map { [$0.redComponent, $0.greenComponent, $0.blueComponent] } ?? [0, 0, 0] }
+                let m = Int(mid.x * s), own = c(m), warm = own[0] > own[2] + 0.1, same = { (x: Int) -> Bool in let q = c(x); return warm ? q[0] > q[2] + 0.1 : zip(q, own).allSatisfy { abs($0 - $1) < 0.08 } }
+                var a = m, b = m; while a > 0, same(a - 1) { a -= 1 }; while b < rep.pixelsWide - 1, same(b + 1) { b += 1 }; return Double(b - a + 1) / s
+            }
+        }
+        t.seek(0); while l.zoom > 1 { l.zoomTimeline(false, around: 400) }; var widths: [[Double]] = []
+        while 3 / l.viewSpan * strip().width < 29, widths.count < 8 { t.selectedDrawing = nil; t.selectedFreeze = nil; await wait(0.25); widths.append([max(4, 3 / l.viewSpan * strip().width)] + drawn()); if widths.count == 3 { picture(".same.png") }; l.zoomTimeline(true, around: 400) }
+        check("zoomed out, the arrow, its flag and the freeze are equally wide", widths.count >= 2 && widths.allSatisfy { z in z.allSatisfy { abs($0 - z[0]) <= 1.6 } }, widths.map { $0.map { ($0 * 10).rounded() / 10 } })
+        while l.zoom > 1 { l.zoomTimeline(false, around: 400) }; await wait(0.2)
+        @MainActor func flag(_ k: Int) -> NSPoint { let q = EditTimeline.flags(l.marks, l, strip().width)[k]; return NSPoint(x: strip().minX + q.x + 8, y: strip().maxY + 11) }
         await click(flag(1)); let wide = 3 / l.viewSpan * strip().width; check("clicking a flag zooms in until the freeze can be dragged", l.zoom > 1 && wide >= 80 && l.inView(400) && near(t.playhead, 400, 0.01), (l.zoom, wide)); await wait(0.5); picture(".flag.png")
         await drag(NSPoint(x: spot(l.marks.place(400) + 3).x - 4, y: strip().midY), NSPoint(x: spot(l.marks.place(400) + 5).x - 4, y: strip().midY)); check("and there it drags", near(l.extras.freezes[3].seconds, 5, 0.15), l.extras.freezes[3].seconds)
         while l.zoom > 1 { l.zoomTimeline(false, around: t.position) }; await wait(0.2); await click(flag(0)); check("a shared flag shows all of its freezes", l.zoom > 1 && [100.0, 104, 109].allSatisfy(l.inView), l.zoom)

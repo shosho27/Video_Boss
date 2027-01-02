@@ -83,13 +83,13 @@ extension TrimModel {
     fileprivate var now: Double { let t = player.currentTime().seconds; return t.isFinite ? t : playhead }
 
     /// L plays forward and J backward. Pressing the same key again doubles the speed, up to 8×. Unlike Play range,
-    /// this runs through the whole video, so the out point can be set later than it is now.
+    /// this runs through the whole video, so the out point can be set later than it is now. Freezes go by at the same speed.
     func shuttle(_ direction: Float) {
         guard let current = player.currentItem else { return }
         stopAtRangeEnd(nil)
-        let rate = player.rate * direction > 0 ? direction * min(abs(player.rate) * 2, Self.topSpeed) : direction
+        let was = frozen == nil ? player.rate : frozenRate, rate = was * direction > 0 ? direction * min(abs(was) * 2, Self.topSpeed) : direction
         if rate < 0, !current.canPlayReverse { status = "macOS can't play this video backward. Use the left arrow to step back."; return }
-        player.rate = rate
+        if frozen == nil { player.rate = rate } else { live?.change(rate) }
     }
 
     /// Moves by whole frames, pausing first.
