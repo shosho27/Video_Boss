@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.28.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.29.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -40,6 +40,10 @@ cloud service, nothing to install besides the app.
 - **Timeline:** arrows, circles, boxes, text and voiceovers each get their own colored row above the video. Drag a band to move it, or its
   right end to keep a drawing up longer. A freeze is a blue piece in the video row, as wide as it lasts: drag its right edge to change how
   long it holds, or its middle to move it. Zoomed out, a **Freeze** flag marks each one; click it to zoom in. ⌘Z undoes a whole drag.
+- **Razor:** **⌘K** cuts the video at the frame on screen. Cut twice and the piece in between is selected, so **Delete** takes it out and
+  closes the gap; **Option-Delete** takes it out and leaves a gap, which plays black and silent. Or pick **Razor** (**C**) and click the timeline
+  where you want cuts, then **V** or Esc and click a piece to select it, such as the front or back. Delete on a gap closes it. ⌘Z undoes, and
+  right-clicking a cut removes it or brings back what was taken out there. Your video file is never changed.
 - **Keyboard shortcuts** are listed under **Help → Keyboard Shortcuts** (⌘/).
 - **Zoom the timeline** with the **−** and **+** keys, **[** and **]**, or the buttons above it. It zooms in on the frame on screen, down to about two seconds, and
   follows along while playing. Drag the bar under the timeline, or scroll sideways, to look at another part.
@@ -67,7 +71,7 @@ cloud service, nothing to install besides the app.
 - **GIF, MP3 and contact sheet:** a looping GIF of up to 60 seconds, the clip's sound as MP3, or a printable PDF of pictures with
   their times, evenly spaced or one per marker with its note.
 - **Chapters:** markers become chapters, titled with their notes, in videos made with Save clip, Compress MP4 and Combine.
-- **Projects:** save your videos, trims, markers, notes, drawings, freezes, voiceovers and captions to a `.videoboss` file from the **Project** menu (⌘S) and carry on
+- **Projects:** save your videos, trims, markers, notes, cuts, drawings, freezes, voiceovers and captions to a `.videoboss` file from the **Project** menu (⌘S) and carry on
   later. **File → Open Recent** has your last ten.
   A project points to your videos and voiceovers, so keep those files.
 - **Resize the video** by dragging the handle under it. Double-click the handle to fit it to the window.

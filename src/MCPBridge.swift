@@ -160,7 +160,7 @@ final class MCPBridge: ObservableObject {
                   ["http", "https"].contains(parts.scheme?.lowercased() ?? ""), parts.host != nil else { throw fail("url must start with http:// or https://.") }
             return url
         }
-        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "set_drawings", "set_freezes", "set_voiceovers", "set_captions", "open_project"].contains(name) {
+        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "set_drawings", "set_freezes", "set_cuts", "set_voiceovers", "set_captions", "open_project"].contains(name) {
             guard !trim.busy else { throw fail("The window is busy exporting. Use export, which runs separately.") }
             app.tab = 2
         }
@@ -238,7 +238,7 @@ final class MCPBridge: ObservableObject {
             trim.select(item.id); trim.rememberDrawings(); item.drawings = Marks.snapped(list, to: item.extras.freezes); if let on = args["animate"] as? Bool { item.extras.still = !on }   // Shane can undo it with ⌘Z
             if let first = list.first { trim.seek(first.start) }
             return ["ok": true, "drawings": Self.describe(item.drawings), "queue_revision": revision(trim)]
-        case "set_freezes", "set_voiceovers", "set_captions":
+        case "set_freezes", "set_voiceovers", "set_captions", "set_cuts":
             let item = try clip(), new = try await AgentJobs.extras(try withCaptions(args)), inside = item.duration + 0.001
             guard !trim.busy, trim.items.contains(where: { $0.id == item.id }) else { throw fail("The window changed meanwhile. Read status again.") }
             var e = item.extras
@@ -246,6 +246,11 @@ final class MCPBridge: ObservableObject {
             case "set_freezes":
                 try seen(e.freezes.isEmpty, "freezes"); guard new.freezes.allSatisfy({ $0.at < inside }) else { throw fail("Every freeze must be inside the video (0–\(item.duration) seconds).") }
                 e.freezes = new.freezes
+            case "set_cuts":
+                try seen(e.cuts.isEmpty && e.removed.isEmpty, "cuts")
+                guard new.cuts.allSatisfy({ $0 < inside }), new.removed.allSatisfy({ $0.to < inside }) else { throw fail("Every cut and removed part must be inside the video (0–\(item.duration) seconds).") }
+                guard new.keptLength(from: item.start, to: item.end) >= TrimModel.minLength else { throw fail("Nothing would be left of this clip.") }
+                e.cuts = new.cuts; e.removed = new.removed
             case "set_voiceovers":
                 try seen(e.voices.isEmpty, "voiceovers"); guard new.voices.allSatisfy({ $0.start < inside }) else { throw fail("Every voiceover must start inside the video (0–\(item.duration) seconds).") }
                 e.voices = new.voices; if args["voiceover_sound"] != nil { e.sound = new.sound }

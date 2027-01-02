@@ -161,6 +161,13 @@ def jobs():
     check("freezes lengthen every kind", [round(probe(made[k][0])[0], 1) for k in ("export", "compress", "split")] == [12.5, 8.5, 5] and abs(probe(made["gif"][0])[0] - 5) < 0.15, {k: probe(made[k][0])[0] for k in ("export", "compress", "split", "gif")})
     check("gif size", probe(made["gif"][0])[1] == (200, 150)); t = subprocess.run([str(FFMPEG), "-i", made["mp3"][0]], capture_output=True, text=True).stderr
     check("mp3", "128 kb/s" in t and "00:00:08.5" in t, t); check("contact sheet", Path(made["contact_sheet"][0]).read_bytes()[:4] == b"%PDF")
+    gone = {"removed": [{"start": 1, "end": 3}], "cuts": [0.5]}; hole = {"removed": [{"start": 1, "end": 3, "leave_gap": True}]}
+    short = {"export": c.ok("export", segments=[dict(gone, path=scenes)]), "compress": d.ok("compress", path=scenes, target_mb=1, **gone), "split": c.ok("split", path=scenes, at=[4], **gone), "gif": d.ok("gif", path=scenes, end=4, size=200, **gone),
+             "mp3": c.ok("mp3", path=scenes, **gone), "frames": d.ok("frames", path=scenes, per_second=1, **gone), "contact_sheet": c.ok("contact_sheet", path=scenes, pictures=6, **gone), "gap": d.ok("export", segments=[dict(hole, path=scenes)]), "whole": c.ok("frames", path=scenes, per_second=1)}
+    short = {k: c.wait(v["job_id"])["outputs"] for k, v in short.items()}; full = probe(scenes)[0]
+    check("removed parts are left out of every kind", all(abs(probe(short[k][0])[0] - want) < 0.15 for k, want in (("export", full - 2), ("compress", full - 2), ("split", 2), ("gif", 2), ("gap", full))), {k: probe(short[k][0])[0] for k in ("export", "compress", "split", "gif", "gap")})
+    check("and of saved images", len(list(Path(short["whole"][0]).iterdir())) - len(list(Path(short["frames"][0]).iterdir())) == 2)
+    check("a gap is black", max(still(short["gap"][0], 2)) < 24 and max(still(short["gap"][0], 3.5)) > 40)
     check("captions come straight from a transcribe job", sum(abs(m - n) > 60 for m, n in zip(still(made["job"][0], 1), still(made["plain"][0], 1))) > 400)
     check("caption wording isn't shown in jobs", "fox" not in json.dumps(c.ok("jobs")) and "fox" not in "".join(f.read_text() for f in (ROOT / "mcp").rglob("*.json")))
     slow = c.ok("compress", path=big, target_mb=8)["job_id"]; queued = d.ok("export", segments=[{"path": b}])["job_id"]
@@ -179,7 +186,7 @@ def guards():
     switches(**{"claude-code": True, "grok": True})
     a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
-    check("no tool turns the switch on", len(names) == 28 and not [n for n in names if re.search("enable|switch|setting", n)], names)
+    check("no tool turns the switch on", len(names) == 29 and not [n for n in names if re.search("enable|switch|setting", n)], names)
     check("helper version matches the app", c.hello["serverInfo"]["version"] == Path("VERSION").read_text().strip())
     launch(False); check("off is reported", c.ready()["mcp_switch"] == "off")
     for n in names:
@@ -215,6 +222,10 @@ def guards():
     c.ok("set_freezes", index=1, freezes=[{"at": 3.5, "seconds": 2}]); c.ok("set_voiceovers", index=1, voiceovers=[{"path": voice, "start": 3}], voiceover_sound="Keep"); c.ok("set_captions", index=1, captions=[{"start": 3, "end": 4, "text": "Secret words"}], caption_size="Small")
     s = c.ok("status"); k = s["clips"][0]; check("freezes, voiceovers and captions shown", k["saved_length"] == 3 and k["extras"]["freezes"] == [{"at": 3.5, "seconds": 2}] and k["extras"]["voiceover_sound"] == "Keep" and k["caption_count"] == 1, k)
     check("status keeps caption wording out", "Secret" not in json.dumps(s) and c.ok("read_captions", index=1)["captions"][0]["text"] == "Secret words")
+    c.ok("set_cuts", index=1, cuts=[3.4], removed=[{"start": 3.6, "end": 3.8, "leave_gap": True}]); e = c.ok("status")["clips"][0]["extras"]
+    check("cuts and removed parts shown as sent", e["cuts"] == [3.4] and e["removed"] == [{"start": 3.6, "end": 3.8, "leave_gap": True}], e); check("another agent can't clear cuts unread", "nothing was changed" in d.refused("set_cuts", index=1, cuts=[], removed=[]))
+    for bad in ({"removed": [{"start": 0, "end": 99}]}, {"cuts": [99]}, {"cuts": ["a"]}, {"removed": [{"start": 2, "end": 1}]}, {"removed": [{"start": 1}]}, {"removed": [{"start": 1, "end": 2, "leave_gap": "yes"}]}): c.refused("set_cuts", index=1, queue_revision=rev(), **bad)
+    c.refused("export", segments=[{"path": a, "start": 0, "end": 1, "removed": [{"start": 0, "end": 1}]}]); c.ok("set_cuts", index=1, cuts=[], removed=[], queue_revision=rev())
     for tool, args in (("set_freezes", {"freezes": []}), ("set_voiceovers", {"voiceovers": []}), ("set_captions", {"captions": []})): check("another agent can't clear them unread", "nothing was changed" in d.refused(tool, index=1, **args))
     for tool, args in (("set_freezes", {"freezes": [{"at": 1, "seconds": 99}]}), ("set_freezes", {"freezes": [{"at": 99, "seconds": 1}]}), ("set_voiceovers", {"voiceovers": [{"path": "/no.wav", "start": 0}]}), ("set_voiceovers", {"voiceovers": [], "voiceover_sound": "Loud"}),
                        ("set_captions", {}), ("set_captions", {"captions": [{"start": 2, "end": 1, "text": "x"}]}), ("set_captions", {"captions_job": "nope"})): c.refused(tool, index=1, queue_revision=rev(), **args)

@@ -32,7 +32,7 @@ struct MarkerList: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(item.markers, id: \.self) { m in
+                ForEach(item.liveMarkers, id: \.self) { m in
                     HStack(spacing: 8) {
                         Menu {
                             ForEach(MarkerColor.allCases) { c in
@@ -50,6 +50,6 @@ struct MarkerList: View {
                     }.frame(height: row)
                 }
             }.padding(.trailing, 6)
-        }.frame(height: min(Double(item.markers.count), 8.5) * row)
+        }.frame(height: min(Double(item.liveMarkers.count), 8.5) * row)
     }
 }

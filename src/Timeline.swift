@@ -8,20 +8,38 @@ struct Marks: Equatable {
     let duration: Double
     static let near = 0.02, shortest = 0.1
 
-    var freezes: [Freeze] { extras.freezes.filter { $0.at < duration }.sorted { $0.at < $1.at } }
-    var length: Double { max(0.001, duration) + freezes.reduce(0) { $0 + $1.seconds } }
+    var freezes: [Freeze] { extras.freezes.filter { $0.at < duration && extras.cutout(at: $0.at) == nil }.sorted { $0.at < $1.at } }
+    var length: Double { max(0.001, duration + extras.added(from: 0, to: duration)) }
 
     /// Where a moment of the video is on the timeline. The frozen frame itself is where its freeze starts.
-    func place(_ t: Double, without id: UUID? = nil) -> Double { t + freezes.reduce(0) { $0 + ($1.id != id && $1.at < t - Drawing.slack ? $1.seconds : 0) } }
+    func place(_ t: Double, without id: UUID? = nil) -> Double {
+        t + freezes.reduce(0) { $0 + ($1.id != id && $1.at < t - Drawing.slack ? $1.seconds : 0) } - extras.ripples.reduce(0) { $0 + max(0, min(t, $1.to) - $1.from) }
+    }
+    /// Stretches of the video that are on the timeline in one go, and how far they moved.
+    var runs: [(from: Double, to: Double, shift: Double)] {
+        var out: [(Double, Double, Double)] = [], from = 0.0, shift = 0.0
+        for e in (freezes.map { (at: $0.at, to: $0.at, by: $0.seconds) } + extras.ripples.map { (at: $0.from, to: min($0.to, duration), by: $0.from - min($0.to, duration)) }).filter({ $0.at < duration }).sorted(by: { $0.at < $1.at }) {
+            if e.at > from { out.append((from, e.at, shift)) }; from = max(from, e.to); shift += e.by
+        }
+        if duration > from { out.append((from, duration, shift)) }
+        return out
+    }
     /// The moment of the video at a place on the timeline. Anywhere in a freeze is the frozen frame.
     func source(_ p: Double, without id: UUID? = nil) -> Double {
-        var shift = 0.0
-        for f in freezes where f.id != id {
-            if p <= f.at + shift { break }
-            if p < f.at + shift + f.seconds { return f.at }
-            shift += f.seconds
+        var shift = 0.0, least = 0.0, held = freezes.filter { $0.id != id }, out = extras.ripples.filter { $0.from < duration }
+        while let next = [held.first?.at, out.first?.from].compactMap({ $0 }).min() {
+            if let c = out.first, c.from == next {   // where a part was taken out is the first frame after it
+                if p < c.from + shift - 1e-9 { break }
+                if c.to >= duration { return max(least, c.from - 0.01) }
+                shift -= c.to - c.from; least = c.to; out.removeFirst()
+            } else {
+                let f = held.removeFirst()
+                if p <= f.at + shift { break }
+                if p < f.at + shift + f.seconds { return f.at }
+                shift += f.seconds
+            }
         }
-        return min(max(0, p - shift), duration)
+        return min(max(least, p - shift), duration)
     }
     func freeze(on t: Double) -> Freeze? { Self.nearest(t, in: freezes) }
     /// The one rule for which freeze something at `t` belongs to: the nearest, if it's within a hair. Two can be that close.
@@ -145,7 +163,7 @@ struct Band: Identifiable {
                 list = m.extras.voices.map { let p = m.place($0.start); return Band(id: $0.id, row: row, from: p, to: p + $0.length, symbol: "mic", label: $0.url.deletingPathExtension().lastPathComponent) }
             } else {
                 let kind: Drawing.Kind = row == .text ? .text : row == .box ? .box : row == .circle ? .circle : .arrow
-                list = m.drawings.filter { $0.kind == kind }.map { let s = m.span($0); return Band(id: $0.id, row: row, from: s.from, to: s.to, symbol: kind.symbol, label: kind == .text ? $0.text : kind.rawValue, ink: Color(nsColor: $0.nsColor)) }
+                list = m.drawings.filter { $0.kind == kind && !m.extras.hides($0.start, $0.end) }.map { let s = m.span($0); return Band(id: $0.id, row: row, from: s.from, to: s.to, symbol: kind.symbol, label: kind == .text ? $0.text : kind.rawValue, ink: Color(nsColor: $0.nsColor)) }
             }
             var ends: [Double] = []
             for b in list.enumerated().sorted(by: { ($0.element.from, $0.offset) < ($1.element.from, $1.offset) }).map(\.element) {
@@ -177,7 +195,11 @@ struct EditTimeline: View {
             let px = { (p: Double) -> CGFloat in CGFloat((min(max(from, p), to) - from) / span) * w }   // things past the edges stop there
             let x = { (t: Double) -> CGFloat in px(m.place(t)) }
             let t = { (at: CGFloat) -> Double in m.source(from + Double(min(max(0, at), w) / w) * span) }
-            let scrub = DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { g in model.seek(t(g.location.x)) }
+            let scrub = DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { g in if !model.razor { model.seek(t(g.location.x)) } }
+                .onEnded { g in
+                    guard g.startLocation.y >= top, abs(g.translation.width) < 4 else { return }
+                    if model.razor { model.cut(at: t(g.location.x)) } else { model.selectPiece(at: t(g.location.x)) }
+                }
             ZStack(alignment: .topLeading) {
                 Color.gray.opacity(0.001).frame(width: w, height: top + h).contentShape(Rectangle()).gesture(scrub)
                 ForEach(0..<Int(Self.bandsHeight(item) / Self.lane), id: \.self) { n in
@@ -197,6 +219,7 @@ struct EditTimeline: View {
     private func videoRow(_ w: CGFloat, _ h: Double, _ m: Marks, _ x: @escaping (Double) -> CGFloat, _ px: @escaping (Double) -> CGFloat, _ t: @escaping (CGFloat) -> Double, _ scrub: some Gesture) -> some View {
         ZStack(alignment: .topLeading) {
             TimelinePictures(item: item).frame(width: w, height: h).background(SidewaysScroll(item: item)).contentShape(Rectangle()).gesture(scrub)
+            PieceMarks(item: item, model: model, px: px, width: w, height: h).gesture(scrub)
             ForEach(m.freezes.filter { item.shows(m.place($0.at), m.place($0.at) + $0.seconds) }) { f in piece(f, m, px, h, w) }
             // dim outside the range
             Rectangle().fill(.black.opacity(0.55)).frame(width: x(item.start), height: h).allowsHitTesting(false)
@@ -205,7 +228,7 @@ struct EditTimeline: View {
             ForEach([-1.5, h - 1.5], id: \.self) { y in
                 Rectangle().fill(Color.yellow).frame(width: max(0, x(item.end) - x(item.start)), height: 3).offset(x: x(item.start), y: y).allowsHitTesting(false)
             }
-            ForEach(item.markers.filter(item.inView), id: \.self) { k in
+            ForEach(item.liveMarkers.filter(item.inView), id: \.self) { k in
                 Rectangle().fill(item.info(k).color.color).frame(width: 3, height: h + 10).offset(x: x(k) - 1.5, y: -5)
                     .help("\(item.info(k).note.isEmpty ? "Marker" : item.info(k).note) at \(TimeFormat.string(k)) — click to jump, right-click to remove")
                     .onTapGesture { model.seek(k) }
@@ -240,7 +263,7 @@ struct EditTimeline: View {
             }
         }
         .frame(width: width, height: h).clipped().contentShape(Rectangle())
-        .onTapGesture { model.seek(f.at); model.selectedDrawing = nil; model.selectedFreeze = f.id }
+        .onTapGesture { if model.razor { model.cut(at: f.at); return }; model.seek(f.at); model.selectedDrawing = nil; model.selectedFreeze = f.id }
         .gesture(edit(per) { $0.moveFreeze(f.id, by: $1) } said: { "Freeze moved to \(TimeFormat.string($0.freezes.first { $0.id == f.id }?.at ?? 0))." })
         .overlay(alignment: .trailing) {
             if roomy, m.place(f.at) + f.seconds <= item.viewEnd + 1e-6 {
@@ -383,6 +406,7 @@ struct TimelineTools: View {
         HStack(spacing: 6) {
             TimelineZoomButtons(item: item, model: model)
             Divider().frame(height: 16)
+            RazorButton(model: model, names: names)
             DrawingTools(item: item, model: model, names: names)
             FreezeMenu(model: model).disabled(model.busy)
             PanelButton(model: model)

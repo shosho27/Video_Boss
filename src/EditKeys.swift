@@ -45,8 +45,10 @@ struct EditKeys: NSViewRepresentable {
                   let model, model.selected.map({ $0.duration > 0 }) == true else { return false }
             let held = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if held == .command, event.charactersIgnoringModifiers?.lowercased() == "z" { return model.undoDrawing() }
-            if held.isEmpty, [51, 117].contains(event.keyCode) { return model.removeDrawing(model.selectedDrawing) || model.removeFreeze(model.chosenFreeze?.id) }
-            if held.isEmpty, event.keyCode == 53, model.drawingTool != nil || model.selectedDrawing != nil || model.selectedFreeze != nil { model.drawingTool = nil; model.selectedDrawing = nil; model.selectedFreeze = nil; return true }
+            if held == .command, event.charactersIgnoringModifiers?.lowercased() == "k" { if !event.isARepeat { model.cut() }; return true }
+            if held.isEmpty, [51, 117].contains(event.keyCode) { return model.removeDrawing(model.selectedDrawing) || model.removeFreeze(model.chosenFreeze?.id) || model.removePiece(gap: false) }
+            if held == .option, [51, 117].contains(event.keyCode) { return model.removePiece(gap: true) }
+            if held.isEmpty, event.keyCode == 53, model.drawingTool != nil || model.razor || model.selectedDrawing != nil || model.selectedFreeze != nil || model.selectedPiece != nil { model.drawingTool = nil; model.razor = false; model.selectedPiece = nil; model.selectedDrawing = nil; model.selectedFreeze = nil; return true }
             if event.keyCode == 123 || event.keyCode == 124, held.isSubset(of: .shift) {
                 model.step((event.keyCode == 124 ? 1 : -1) * (held.contains(.shift) ? 10 : 1))
                 return true
@@ -57,10 +59,12 @@ struct EditKeys: NSViewRepresentable {
             }
             // Up and down belong to the video list when there are no markers to move between.
             if held.isEmpty, event.keyCode == 125 || event.keyCode == 126, model.selected?.markers.isEmpty == false { model.goToMarker(event.keyCode == 125 ? 1 : -1); return true }
-            guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o", "m", "h"].contains(key) else { return false }
+            guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o", "m", "h", "c", "v"].contains(key) else { return false }
             guard !event.isARepeat else { return true }   // holding L shouldn't race up to full speed
             switch key {
             case "h": UserDefaults.standard.set(!(UserDefaults.standard.object(forKey: "panelShown") as? Bool ?? true), forKey: "panelShown")
+            case "c": if !model.busy { model.toggleRazor() }
+            case "v": model.razor = false; model.drawingTool = nil
             case "j": model.shuttle(-1)
             case "k": model.stopPlayback()
             case "l": model.shuttle(1)
@@ -92,6 +96,12 @@ extension TrimModel {
     func step(_ frames: Int) {
         guard let current = player.currentItem else { return }
         stopPlayback()
+        if let item = selected, item.fps > 0, !item.extras.ripples.isEmpty {   // over what was taken out
+            let plain = playhead + Double(frames) / item.fps, hair = 0.002; var t = plain
+            if frames > 0 { for c in item.extras.ripples where c.from > playhead - hair && c.from <= t + hair { t += c.to - c.from } }
+            else { for c in item.extras.ripples.reversed() where c.to <= playhead + hair && t < c.to - hair { t -= c.to - c.from } }
+            if t != plain { seek(min(max(0, t + hair), item.duration)); return }
+        }
         current.step(byCount: frames)
         playhead = now
     }
@@ -101,7 +111,7 @@ extension TrimModel {
         guard let item = selected else { return }
         // While playing, a marker that just went by is skipped, so pressing up twice goes back two.
         let before = player.rate == 0 ? 0.02 : 1
-        guard let m = direction > 0 ? item.markers.first(where: { $0 > playhead + 0.02 }) : item.markers.last(where: { $0 < playhead - before }) else {
+        guard let m = direction > 0 ? item.liveMarkers.first(where: { $0 > playhead + 0.02 }) : item.liveMarkers.last(where: { $0 < playhead - before }) else {
             status = direction > 0 ? "No marker after this." : "No marker before this."; return
         }
         seek(m)
@@ -112,7 +122,8 @@ extension TrimModel {
     func markIn() {
         guard let item = selected else { return }
         let t = min(max(0, now), item.duration - Self.minLength)
-        if item.end < t + Self.minLength { item.end = item.duration }
+        let end = item.end < t + Self.minLength ? item.duration : item.end; guard item.leaves(t, end) else { status = "Nothing would be left."; return }
+        item.end = end
         item.start = max(0, t)
         status = "In point at \(TimeFormat.string(item.start))"
     }
@@ -121,7 +132,8 @@ extension TrimModel {
     func markOut() {
         guard let item = selected else { return }
         let t = min(item.duration, max(now + (item.fps > 0 ? 1 / item.fps : 0), Self.minLength))
-        if item.start > t - Self.minLength { item.start = 0 }
+        let start = item.start > t - Self.minLength ? 0 : item.start; guard item.leaves(start, t) else { status = "Nothing would be left."; return }
+        item.start = start
         item.end = t
         status = "Out point at \(TimeFormat.string(item.end))"
     }

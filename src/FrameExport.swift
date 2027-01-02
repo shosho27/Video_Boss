@@ -116,9 +116,9 @@ enum FrameExport {
     /// Samples frames inside [start, end) into a new folder of images named by source time.
     /// Removes the folder on failure or cancellation. Returns the folder.
     /// `fullQuality`: frames at the video's own resolution (Max side ignored) and best JPEG quality.
-    static func export(source: URL, start: Double, end: Double, settings: SamplingSettings, format: ImageFormat,
+    static func export(source: URL, times: [Double], start: Double, end: Double, settings: SamplingSettings, format: ImageFormat,
                        fullQuality: Bool = false, turns: Int = 0, drawings: [Drawing] = [], folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let count = settings.expectedFrames(end - start)
+        let count = times.count
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let gen = generator(source, maxSide: fullQuality ? nil : settings.maxSide)
         let quality = fullQuality ? 2 : settings.jpegQuality
@@ -126,9 +126,8 @@ enum FrameExport {
         let startDecimals = start > 0 && start != start.rounded(.down) ? 1 : 0
         let decimals = max(timestampDecimals(settings.interval), startDecimals)
         do {
-            for i in 0..<count {
+            for (i, t) in times.enumerated() {
                 try Task.checkCancellation()
-                let t = start + Double(i) * settings.interval
                 let (raw, _) = try await gen.image(at: CMTime(seconds: min(t, end - 0.001), preferredTimescale: 600))
                 let cg = try DrawingPainter.stamp(drawings, at: t, on: Rotation.rotate(raw, turns: turns))
                 let file = folder.appendingPathComponent(String(format: "%@ %04d %@.%@", stem, i + 1, formatTimestamp(t, decimals: decimals), format.ext))

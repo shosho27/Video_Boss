@@ -63,8 +63,8 @@ enum TrimModelLimits { static let minLength = 0.1 }
 
 extension TrimModel {
     func chapters(_ items: [TrimItem]) -> [Chapter] {
-        Chapters.list(items.map { i in   // in the saved clip's own time, so chapters stay right after a freeze
-            (0, i.savedLength, i.url.deletingPathExtension().lastPathComponent, i.markers.filter { $0 < i.end }.map { ($0 - i.start + i.extras.frozen(from: i.start, to: $0), i.info($0).note) })
+        Chapters.list(items.map { i in   // in the saved clip's own time, so chapters stay right after a freeze or a cut
+            (0, i.savedLength, i.url.deletingPathExtension().lastPathComponent, i.liveMarkers.filter { $0 < i.end }.map { ($0 - i.start + i.extras.added(from: i.start, to: $0), i.info($0).note) })
         })
     }
 

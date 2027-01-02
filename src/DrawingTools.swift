@@ -153,7 +153,7 @@ struct DrawingCanvas: NSViewRepresentable {
             let p = convert(e.locationInWindow, from: nil), r = picture; guard r.width > 0 else { return .zero }
             return CGPoint(x: min(1, max(0, (p.x - r.minX) / r.width)), y: min(1, max(0, (p.y - r.minY) / r.height)))
         }
-        private func visible() -> [Drawing] { item?.drawings.filter { $0.shows(at: model?.playhead ?? 0) } ?? [] }
+        private func visible() -> [Drawing] { item?.extras.inGap(model?.playhead ?? 0) == true ? [] : item?.drawings.filter { $0.shows(at: model?.playhead ?? 0) } ?? [] }
         // Drawings move only while the video plays. Paused, they're all there, ready to be changed.
         private var timer: Timer?, last: [UUID: Look] = [:]
         private var playing: Bool { model.map { $0.player.rate != 0 || $0.frozen != nil } ?? false }
@@ -200,6 +200,7 @@ struct DrawingCanvas: NSViewRepresentable {
             guard let ctx = NSGraphicsContext.current?.cgContext else { return }
             let r = picture; guard r.width > 0 else { return }
             ctx.clip(to: r); ctx.translateBy(x: r.minX, y: r.minY)
+            if item?.extras.inGap(model?.playhead ?? 0) == true { ctx.setFillColor(.black); ctx.fill(CGRect(origin: .zero, size: r.size)); return }
             for d in item?.extras.captionDrawings(at: model?.playhead ?? 0) ?? [] { DrawingPainter.paint(d, size: r.size, in: ctx) }
             if let id = words?.id, let d = visible().first(where: { $0.id == id }) {   // just its background, upright while it's typed
                 let f = DrawingPainter.frame(d, r.size), c = DrawingPainter.font(d, r.size).pointSize * 0.2
@@ -239,6 +240,7 @@ struct DrawingCanvas: NSViewRepresentable {
                 if h.count == 2, near(0) { grab = .first; return }
                 if model.drawingTool == nil || d.kind == .text, hits(d, p) { grab = .move; return }
             }
+            if item.extras.inGap(model.playhead) { model.status = "This is a gap, which stays black. Draw on a part with a picture."; return }
             guard let tool = model.drawingTool else {
                 model.selectedDrawing = visible().last { hits($0, p) }?.id
                 if model.selectedDrawing != nil { grab = .move } else { model.selectedFreeze = nil }
@@ -288,7 +290,7 @@ struct DrawingTools: View {
         }.disabled(model.busy)
     }
 
-    private struct Picked: ViewModifier {
+    struct Picked: ViewModifier {
         let on: Bool
         func body(content: Content) -> some View { if on { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) } }
     }
@@ -300,8 +302,8 @@ struct DrawingList: View {
     @ObservedObject var model: TrimModel
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) { ForEach(item.drawings) { row($0) } }
-        }.frame(height: min(Double(item.drawings.count), 8.5) * 26)
+            LazyVStack(alignment: .leading, spacing: 0) { ForEach(item.liveDrawings) { row($0) } }
+        }.frame(height: min(Double(item.liveDrawings.count), 8.5) * 26)
     }
     private func row(_ d: Drawing) -> some View {
         HStack(spacing: 6) {

@@ -179,6 +179,7 @@ private struct ItemEditor: View {
             TimelineTools(item: item, model: model)
             EditTimeline(item: item, model: model)
                 .onChange(of: item.extras.freezes) { item.lookAt(item.viewStart) }
+                .onChange(of: item.extras.removed) { item.lookAt(item.viewStart); model.syncTier(item) }
             TimelineBar(item: item)
             HStack(spacing: 14) {
                 Button(model.isPlaying || model.frozen != nil ? "Pause" : "Play range") { model.togglePlay() }.keyboardShortcut(.space, modifiers: [])

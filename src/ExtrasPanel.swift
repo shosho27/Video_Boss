@@ -51,7 +51,7 @@ struct ExtrasList: View {
         VStack(alignment: .leading, spacing: 4) {
             if part == .captions { captions }
             if part == .freezes {
-                ForEach(e.freezes) { f in
+                ForEach(item.marks.freezes) { f in
                     row("snowflake", .cyan, selected: model.chosenFreeze?.id == f.id || model.frozen == f.id, jump: f.at, pick: { model.selectedDrawing = nil; model.selectedFreeze = f.id }, remove: { _ = model.removeFreeze(f.id) }) {
                         TimeBox(value: f.at) { t in model.moveFreeze(f.id, to: t) }.help("The frame that freezes")
                         Text("for").foregroundStyle(.secondary)

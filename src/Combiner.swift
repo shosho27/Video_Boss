@@ -51,7 +51,7 @@ enum Combiner {
         var instructions: [AVMutableVideoCompositionInstruction] = []
         var cursor = CMTime.zero, overlays: [DrawingPainter.Overlay] = [], quiet: [(ClosedRange<Double>, Float)] = []
         for (i, (piece, v, a, _)) in pieces.enumerated() {
-            let extras = segments[i].extras, sound = try await a?.load(.timeRange), first = cursor
+            let extras = segments[i].extras, sound = try await a?.load(.timeRange), first = cursor; var dark: [ClosedRange<Double>] = []
             func copy(_ range: CMTimeRange) throws {
                 guard range.duration > .zero else { return }
                 try vTrack.insertTimeRange(range, of: v, at: cursor)
@@ -63,15 +63,26 @@ enum Combiner {
             }
             // A sliver of the frame, stretched. The sliver is far shorter than a frame, so the next frame can't get in.
             var from = piece.range.start; let sliver = CMTime(value: 200, timescale: 1_000_000)
-            for f in extras.freezes(from: segments[i].start, to: segments[i].end) {
+            let changes = extras.freezes(from: segments[i].start, to: segments[i].end).map { (at: $0.at, freeze: Optional($0), out: Cutout?.none) } + extras.removed.filter { $0.to > segments[i].start && $0.from < segments[i].end }.map { (at: $0.from, freeze: Freeze?.none, out: Optional($0)) }
+            for change in changes.sorted(by: { $0.at < $1.at }) {
+                if let c = change.out {
+                    // A hair early on both sides, so the frame at the cut is the first one after it. Not at the start of the clip, where that hair would show.
+                    let hair = CMTime(value: 500, timescale: 1_000_000), at = { (t: Double) in TrimModel.timeRange(t, t + 1).start }, a = min(max(from, at(max(0, c.from)) - hair), piece.range.end), leads = cursor == first && a <= from && !c.gap
+                    let b = c.to >= segments[i].end ? piece.range.end : min(max(from, leads ? at(c.to) : at(c.to) - hair), piece.range.end)
+                    try copy(CMTimeRange(start: from, end: a))
+                    if c.gap, b > a { let span = cursor.seconds...(cursor + (b - a)).seconds; dark.append(span); quiet.append((span, 0)); try copy(CMTimeRange(start: a, end: b)) }   // painted black by the renderer
+                    from = b; continue
+                }
+                guard let f = change.freeze else { continue }
                 let at = min(max(from, TrimModel.timeRange(f.at, f.at + 1).start), piece.range.end - sliver), held = CMTime(seconds: f.seconds, preferredTimescale: 1_000_000)
-                try copy(CMTimeRange(start: from, end: at))
+                if (at - from).seconds > 0.001 { try copy(CMTimeRange(start: from, end: at)) }
                 try vTrack.insertTimeRange(CMTimeRange(start: at, duration: sliver), of: v, at: cursor)
                 vTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: sliver), toDuration: held)
                 quiet.append((cursor.seconds...(cursor + held).seconds, 0))
                 cursor = cursor + held; from = at
             }
             try copy(CMTimeRange(start: from, end: piece.range.end))
+            guard cursor > first else { throw VBError(message: "\(segments[i].url.lastPathComponent): everything in this clip was taken out.") }
             let length = (cursor - first).seconds
             for voice in extras.voices {
                 let at = VoiceMix.offset(voice, extras, clipStart: segments[i].start), skip = max(0, -at), lasts = min(voice.length - skip, length - max(0, at))
@@ -97,7 +108,7 @@ enum Combiner {
                                                  y: (render.height - rect.height * scale) / 2))
             let shown = CGSize(width: rect.width * scale, height: rect.height * scale), began = segments[i].start
             overlays.append(.init(drawings: extras.shown(segments[i].drawings) + extras.captionDrawings(), picture: CGRect(x: (render.width - shown.width) / 2, y: (render.height - shown.height) / 2, width: shown.width, height: shown.height), natural: piece.natural,
-                                  start: began, end: segments[i].end, offset: first.seconds - began, extras: extras))
+                                  start: began, end: segments[i].end, offset: first.seconds - began, extras: extras, dark: dark))
             let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: vTrack)
             layer.setTransform(t, at: first)
             let ins = AVMutableVideoCompositionInstruction()

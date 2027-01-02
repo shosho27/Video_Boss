@@ -34,32 +34,34 @@ struct Extras: Codable, Equatable, Sendable {
     enum Place: String, Codable, CaseIterable, Identifiable, Sendable { case bottom = "Bottom", top = "Top"; var id: String { rawValue } }
     var freezes: [Freeze] = [], voices: [Voice] = [], sound = Voice.Sound.lower
     var captions: [Caption] = [], showCaptions = true, place = Place.bottom, size = Drawing.Size.medium
+    var cuts: [Double] = [], removed: [Cutout] = []   // where the razor cut, and what was taken out
     var still = false                // drawings don't animate in this clip, whatever they say themselves
 
     init() {}
-    private enum CodingKeys: String, CodingKey { case freezes, voices, sound, captions, showCaptions, place, size, still }
+    private enum CodingKeys: String, CodingKey { case freezes, voices, sound, captions, showCaptions, place, size, still, cuts, removed }
     init(from d: Decoder) throws {   // anything missing keeps its default
         let c = try d.container(keyedBy: CodingKeys.self)
         freezes = try c.decodeIfPresent([Freeze].self, forKey: .freezes) ?? []; voices = try c.decodeIfPresent([Voice].self, forKey: .voices) ?? []
         sound = try c.decodeIfPresent(Voice.Sound.self, forKey: .sound) ?? .lower; captions = try c.decodeIfPresent([Caption].self, forKey: .captions) ?? []
         showCaptions = try c.decodeIfPresent(Bool.self, forKey: .showCaptions) ?? true
-        place = try c.decodeIfPresent(Place.self, forKey: .place) ?? .bottom; still = try c.decodeIfPresent(Bool.self, forKey: .still) ?? false; size = try c.decodeIfPresent(Drawing.Size.self, forKey: .size) ?? .medium
+        place = try c.decodeIfPresent(Place.self, forKey: .place) ?? .bottom; still = try c.decodeIfPresent(Bool.self, forKey: .still) ?? false
+        cuts = try c.decodeIfPresent([Double].self, forKey: .cuts) ?? []; removed = try c.decodeIfPresent([Cutout].self, forKey: .removed) ?? []; tidyCuts()
+        size = try c.decodeIfPresent(Drawing.Size.self, forKey: .size) ?? .medium
     }
-    var isEmpty: Bool { freezes.isEmpty && voices.isEmpty && captions.isEmpty && !still }
-    /// Freezes and voiceovers change the clip's length or sound, so it can't be saved straight from the source.
-    var reshapes: Bool { !freezes.isEmpty || !voices.isEmpty }
+    var isEmpty: Bool { freezes.isEmpty && voices.isEmpty && captions.isEmpty && !still && cuts.isEmpty && removed.isEmpty }
+    /// Freezes, voiceovers and cut-out parts change the clip's length or sound, so it can't be saved straight from the source.
+    var reshapes: Bool { !freezes.isEmpty || !voices.isEmpty || !removed.isEmpty }
     /// For telling whether something changed: ids and bookmarks don't count.
     var plain: Extras {
         var e = self; let none = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
         for i in e.freezes.indices { e.freezes[i].id = none }
         for i in e.voices.indices { e.voices[i].id = none; e.voices[i].bookmark = nil }
         for i in e.captions.indices { e.captions[i].id = none }
+        for i in e.removed.indices { e.removed[i].id = none }
         return e
     }
 
-    func freezes(from a: Double, to b: Double) -> [Freeze] { freezes.filter { $0.at >= a - Drawing.slack && $0.at < b - Drawing.slack }.sorted { $0.at < $1.at } }
-    /// Seconds of freezes between two source times. Something that starts on a freeze starts with it.
-    func frozen(from a: Double, to b: Double) -> Double { freezes(from: a, to: b).reduce(0) { $0 + $1.seconds } }
+    func freezes(from a: Double, to b: Double) -> [Freeze] { freezes.filter { $0.at >= a - Drawing.slack && $0.at < b - Drawing.slack && cutout(at: $0.at) == nil }.sorted { $0.at < $1.at } }
 
     /// Captions as text on the picture, so every kind of saved file shows them the way it shows drawings.
     func captionDrawings(at t: Double? = nil) -> [Drawing] {
@@ -107,8 +109,8 @@ enum CaptionFile {
 extension TrimItem {
     /// Drawings with the captions on top.
     var overlays: [Drawing] { extras.shown(drawings) + extras.captionDrawings() }
-    /// How long the saved clip runs, freezes included.
-    var savedLength: Double { length + extras.frozen(from: start, to: end) }
+    /// How long the saved clip runs, with freezes and without what was taken out.
+    var savedLength: Double { max(0.001, length + extras.added(from: start, to: end)) }
     var segment: Segment { Segment(url: url, start: start, end: end, turns: turns, markers: savedMarkers, drawings: drawings, extras: extras) }
 }
 
@@ -116,7 +118,7 @@ extension TrimItem {
 enum VoiceMix {
     /// Where a voice falls in a clip that runs from `start`, in the saved clip's own time. Negative when it began before the clip.
     static func offset(_ v: Voice, _ e: Extras, clipStart: Double) -> Double {
-        v.start >= clipStart ? v.start - clipStart + e.frozen(from: clipStart, to: v.start) : v.start - clipStart - e.frozen(from: v.start, to: clipStart)
+        v.start >= clipStart ? v.start - clipStart + e.added(from: clipStart, to: v.start) : v.start - clipStart - e.added(from: v.start, to: clipStart)
     }
     /// Quick ramps at each change, because a hard cut in sound is heard as a click.
     static func shape(_ track: AVMutableCompositionTrack, quiet: [(ClosedRange<Double>, Float)], length: Double) -> AVMutableAudioMixInputParameters? {

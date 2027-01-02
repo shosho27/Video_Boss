@@ -26,12 +26,13 @@ another editor he uses; the design here is Video Boss's own.
 - Ramps on the ends of a band show the in and out times and can be dragged.
 - Starts at half a second each, which can be changed in the panel and is remembered. Shane can still choose Shane's first idea of one second each with 4-second freezes.
 
-## Step 4: razor (asked for on 2027-01-02, not started)
+## Step 4: razor (built in 0.29.0, waiting for Shane to try it)
 - A Razor tool in the toolbar cuts the video into pieces on the timeline. Click a piece to select it.
 - Delete removes it and closes the gap. Option-Delete removes it and leaves the gap.
 - After a second cut, the piece between the two cuts is selected by itself, so ⌘K, ⌘K, Delete takes it out and closes the gap.
 - ⌘K cuts at the playhead, and C picks the Razor, as in Adobe Premiere.
 - Rule from Shane: wherever Premiere has a shortcut for something, use the same one. Exception for now: in Premiere plain Delete leaves the gap and Shift-Delete closes it; Shane asked for Delete to close it and Option-Delete to leave it.
-- To settle first: does a gap play as black and silent? And what happens to drawings, freezes, markers, captions and voiceovers on a removed piece?
+- A gap plays black and silent (Claude's choice, Shane hasn't confirmed it).
+- What sits on a removed piece (drawings, freezes, markers, captions) goes out of sight with it and comes back with undo. What follows moves up. A voiceover that starts on it starts at the cut.
 
-Steps 2 and 3 must work in saved videos, projects and the MCP too.
+Steps 2 to 4 must work in saved videos, projects and the MCP too.

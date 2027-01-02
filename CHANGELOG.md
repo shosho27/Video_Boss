@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.29.0 - 2027-01-02 (not released)
+Step 4 of `TIMELINE_PLAN.md`: the razor.
+- ⌘K cuts at the frame on screen, and the Razor tool (C) cuts where you click the timeline. After a second cut, the piece between the two is selected. Click any other piece to select it. V or Esc puts the Razor away, as in Premiere.
+- Delete takes the selected piece out and closes the gap. Option-Delete leaves a gap, which plays black and silent; Delete on a gap closes it. The panel has the same as buttons. The last piece can't be removed.
+- ⌘Z undoes each step. Right-click a cut to remove it, or to bring back what was taken out there. The video file itself is never changed.
+- Playing, J and L, stepping and the white line go over what was taken out. Playing may hitch for a moment at a cut; saved files don't.
+- Save clip, Compress MP4, Split, Combine, GIF, MP3, exported frames, contact sheets and chapters all leave it out, to the frame.
+- When a cut leaves less than 0.1 seconds between two markers, Split adds it to the part next to it, so no footage is lost.
+- Drawings, freezes, markers and captions on a removed piece go with it, and come back with it.
+- Projects keep cuts. Older versions open such a project but show the whole video.
+- MCP: `removed` and `cuts` on every job that makes a file, a set_cuts tool, and both in status.
+- Tested with all 19 check suites. The new `Scripts/ui_checks.sh razor` reads saved files frame by frame. Not tested: real game footage. Not yet seen by Shane.
+
 ## 0.28.0 - 2027-01-02 (not released)
 Step 3 of `TIMELINE_PLAN.md`, and typing on the video.
 - Drawings animate in and out. Draw on and Draw off are the default, half a second each: arrows, circles and boxes stroke by stroke, text from the left. Also Fade, Slide (four sides), and Overshoot and Bounce for coming in. Draw, Fade and Slide ease in and out, in or out.

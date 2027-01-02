@@ -46,11 +46,14 @@ final class TrimModel: ObservableObject {
     @Published var items: [TrimItem] = []
     @Published var selectedID: UUID?
     @Published var projectURL: URL?
-    @Published var drawingTool: Drawing.Kind?
+    @Published var drawingTool: Drawing.Kind? { didSet { if drawingTool != nil { razor = false } } }
     @Published var pen = Pen() { didSet { if pen.motion != oldValue.motion { pen.motion.keep() } } }
     var endTyping: (() -> Void)?         // keeps the words being typed on the video, before another one comes up
-    @Published var selectedDrawing: UUID? { didSet { if selectedDrawing != nil { selectedFreeze = nil } } }   // one thing at a time
-    @Published var selectedFreeze: UUID?
+    @Published var selectedDrawing: UUID? { didSet { if selectedDrawing != nil { selectedFreeze = nil; selectedPiece = nil } } }   // one thing at a time
+    @Published var selectedFreeze: UUID? { didSet { if selectedFreeze != nil { selectedPiece = nil } } }
+    @Published var selectedPiece: VideoPiece?
+    @Published var razor = false         // clicks on the timeline cut
+    var lastCut: (item: UUID, at: Double)?
     var lastTune: (what: String, at: Double)?
     @Published var frozen: UUID?         // the freeze being shown while playing
     var frozenFor: Double { get { clock.frozenFor } set { clock.frozenFor = newValue } }   // and for how long already
@@ -95,6 +98,7 @@ final class TrimModel: ObservableObject {
     var log: SessionLog?
     private var timeObserver: Any?
     private var boundaryObserver: Any?
+    private(set) var rangeEnd: Double?   // where playing stops
     private var exportSession: AVAssetExportSession?
     var cancelled = false
 
@@ -111,7 +115,7 @@ final class TrimModel: ObservableObject {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.playhead = t.seconds
+                if self.live?.skip(at: t.seconds) != true { self.playhead = t.seconds }
                 self.isPlaying = self.player.rate != 0
                 self.live?.balance()
                 if self.speed != self.player.rate { self.speed = self.player.rate }
@@ -186,7 +190,7 @@ final class TrimModel: ObservableObject {
     }
 
     func select(_ id: UUID?) {
-        endTyping?(); live?.stop(); selectedID = id; selectedDrawing = nil; drawingTool = nil
+        endTyping?(); live?.stop(); selectedID = id; selectedDrawing = nil; selectedFreeze = nil; selectedPiece = nil; lastCut = nil; drawingTool = nil; razor = false
         player.pause()
         if let item = selected {
             player.replaceCurrentItem(with: AVPlayerItem(url: item.url))
@@ -267,13 +271,15 @@ final class TrimModel: ObservableObject {
 
     func setStart(_ t: Double) {
         guard let item = selected else { return }
-        item.start = min(max(0, t), item.end - Self.minLength)
+        let t = min(max(0, t), item.end - Self.minLength); guard item.leaves(t, item.end) else { return }
+        item.start = t
         seek(item.start)
     }
 
     func setEnd(_ t: Double) {
         guard let item = selected else { return }
-        item.end = max(min(item.duration, t), item.start + Self.minLength)
+        let t = max(min(item.duration, t), item.start + Self.minLength); guard item.leaves(item.start, t) else { return }
+        item.end = t
         seek(item.end)
     }
 
@@ -286,6 +292,7 @@ final class TrimModel: ObservableObject {
 
     func seek(_ t: Double) {
         live?.stop()
+        let t = selected.map { $0.extras.landing(t, in: $0.duration) } ?? t   // never on a part that was taken out
         player.seek(to: CMTime(seconds: t, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero)
         playhead = t
     }
@@ -294,14 +301,15 @@ final class TrimModel: ObservableObject {
     func togglePlay() {
         guard let item = selected else { return }
         if player.rate != 0 || frozen != nil { stopPlayback(); return }
-        if playhead < item.start || playhead >= item.end - 0.05 { seek(item.start) }
-        stopAtRangeEnd(item.end)
+        if playhead < item.start || playhead >= item.lastShown - 0.05 { seek(item.start) }
+        stopAtRangeEnd(item.lastShown)
         player.play()
     }
 
     /// Pauses playback when it reaches `end`; nil lets it run on.
     func stopAtRangeEnd(_ end: Double?) {
         if let b = boundaryObserver { player.removeTimeObserver(b); boundaryObserver = nil }
+        rangeEnd = end
         guard let end else { return }
         boundaryObserver = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: end, preferredTimescale: 600))], queue: .main) { [weak self] in
             MainActor.assumeIsolated { self?.player.pause() }
@@ -532,7 +540,7 @@ final class TrimModel: ObservableObject {
 
     func framesSummary(for item: TrimItem) -> (text: String, problem: String?) {
         if let p = sampling.problem(duration: item.length) { return (p, p) }
-        let frames = sampling.expectedFrames(item.length)
+        let frames = frameTimes(item).count
         let srcMax = max(item.width, item.height)
         let scale = framesFullQuality || srcMax == 0 ? 1 : min(1, Double(sampling.maxSide) / Double(srcMax))
         let w = Int(Double(item.width) * scale), h = Int(Double(item.height) * scale)
@@ -543,11 +551,18 @@ final class TrimModel: ObservableObject {
         return ("\(frames) \(imageFormat.rawValue) image\(frames == 1 ? "" : "s"), one every \(FrameExport.fpsLabel(sampling.interval)) s, \(res) · about \(size) in a new folder", nil)
     }
 
+    /// Evenly through the trimmed range, without what was taken out.
+    func frameTimes(_ item: TrimItem) -> [Double] {
+        let all = (0..<sampling.expectedFrames(item.length)).map { item.start + Double($0) * sampling.interval }
+        guard !item.extras.removed.isEmpty else { return all }
+        let left = all.filter { item.extras.cutout(at: $0) == nil }; return left.isEmpty ? item.extras.spread(1, from: item.start, to: item.end) : left
+    }
+
     func exportFrames() { dispatch(label: "Exporting frames", verb: "Export frames", framesJob) }
 
     private func framesJob(_ item: TrimItem) throws -> Job {
         if let p = framesSummary(for: item).problem { throw VBError(message: p) }
-        let settings = sampling, format = imageFormat, full = framesFullQuality, source = item.url, start = item.start, end = item.end, turns = item.turns, drawings = item.overlays
+        let settings = sampling, times = frameTimes(item), format = imageFormat, full = framesFullQuality, source = item.url, start = item.start, end = item.end, turns = item.turns, drawings = item.overlays
         let dir = folder(for: source)
         let stem = source.deletingPathExtension().lastPathComponent
         var name = "\(stem) frames \(FrameExport.fpsLabel(settings.fps))fps", n = 2
@@ -557,7 +572,7 @@ final class TrimModel: ObservableObject {
         let folder = dir.appendingPathComponent(name, isDirectory: true)
         log?.add("Export frames of \(item.name): \(framesSummary(for: item).text)")
         return { [weak self] in
-            let f = try await FrameExport.export(source: source, start: start, end: end, settings: settings, format: format, fullQuality: full, turns: turns, drawings: drawings, folder: folder) { v in
+            let f = try await FrameExport.export(source: source, times: times, start: start, end: end, settings: settings, format: format, fullQuality: full, turns: turns, drawings: drawings, folder: folder) { v in
                 Task { @MainActor in self?.report(v) }
             }
             return [f]
@@ -568,6 +583,7 @@ final class TrimModel: ObservableObject {
     func saveFrame() {
         guard !busy, let item = selected, item.duration > 0 else { return }
         player.pause()
+        guard item.extras.cutout(at: playhead) == nil else { status = "There's no picture in a gap."; return }
         let source = item.url, t = playhead, format = imageFormat, q = sampling.jpegQuality, turns = item.turns, drawings = item.overlays
         let dir = folder(for: source)
         log?.add("Save frame at \(TimeFormat.string(t)) of \(item.name) as \(format.rawValue)")
@@ -581,6 +597,7 @@ final class TrimModel: ObservableObject {
     func addMarker() {
         guard let item = selected, item.duration > 0 else { return }
         let t = min(max(0, playhead), item.duration)
+        guard item.extras.cutout(at: t) == nil else { status = "This is a gap. Put the marker on a part with a picture."; return }
         guard !item.markers.contains(where: { abs($0 - t) < Self.minLength }) else { status = "There's already a marker here."; return }
         item.markers.append(t); item.markers.sort()
         status = "Marker at \(TimeFormat.string(t)) · \(splitCount(item)) parts"
@@ -594,7 +611,7 @@ final class TrimModel: ObservableObject {
 
     func clearMarkers() { selected?.markers = []; selected?.markerInfo = [:]; selected?.sceneMarkers = []; status = "Markers cleared." }
 
-    func splitCount(_ item: TrimItem) -> Int { Combiner.splitRanges(start: item.start, end: item.end, markers: item.markers).count }
+    func splitCount(_ item: TrimItem) -> Int { item.splitRanges.count }
 
     /// Scans the trim range for cuts, with the same progress bar and Cancel as a render. It saves no file.
     func scanScenes(_ item: TrimItem, done: @escaping @MainActor ([SceneCut]) -> Void) {
@@ -622,7 +639,7 @@ final class TrimModel: ObservableObject {
     /// Saves one MP4 per section between markers, inside the trim range.
     func splitAtMarkers() {
         guard !busy, let item = selected, item.duration > 0 else { return }
-        let ranges = Combiner.splitRanges(start: item.start, end: item.end, markers: item.markers)
+        let ranges = item.splitRanges
         guard ranges.count >= 2 else { status = "Add a marker inside the trimmed range to split."; return }
         player.pause()
         let dir = folder(for: item.url)

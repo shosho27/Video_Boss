@@ -22,6 +22,7 @@ final class LiveExtras: NSObject {
     private func rateChanged() {
         guard let model else { return }
         let rate = model.player.rate
+        armSkips(rate)
         if rate == 1 {
             armFreezes()
             if model.frozen == nil, players.isEmpty || !players.contains(where: { $0.player.isPlaying }) { startVoices() }
@@ -39,7 +40,7 @@ final class LiveExtras: NSObject {
     private func armFreezes() {
         guard let model, let item = model.selected else { return }
         if let w = freezeWatch { model.player.removeTimeObserver(w); freezeWatch = nil }
-        let now = self.now, list = item.extras.freezes.filter { $0.at < item.duration }
+        let now = self.now, list = item.marks.freezes
         // Playing from the frozen frame itself starts with the freeze.
         if let f = list.first(where: { abs($0.at - now) < 0.01 && $0.id != passed }) { hold(f); return }
         passed = nil
@@ -49,7 +50,7 @@ final class LiveExtras: NSObject {
             MainActor.assumeIsolated {
                 guard let self, let model = self.model, model.player.rate == 1, let item = model.selected else { return }
                 let t = model.player.currentTime().seconds
-                if let f = item.extras.freezes.filter({ abs($0.at - t) < 0.2 }).min(by: { abs($0.at - t) < abs($1.at - t) }) { self.hold(f) }
+                if let f = item.marks.freezes.filter({ abs($0.at - t) < 0.2 }).min(by: { abs($0.at - t) < abs($1.at - t) }) { self.hold(f) }
             }
         }
     }
@@ -79,6 +80,34 @@ final class LiveExtras: NSObject {
         if held { stopVoices(); if recorder != nil { stopRecording() } }
     }
 
+    // MARK: Parts that were taken out
+
+    private var skipWatch: Any?, skipping = false
+    private func armSkips(_ rate: Float) {
+        guard let model else { return }
+        if let w = skipWatch { model.player.removeTimeObserver(w); skipWatch = nil }
+        guard rate != 0, let out = model.selected?.extras.ripples, !out.isEmpty else { return }
+        skipWatch = model.player.addBoundaryTimeObserver(forTimes: out.map { NSValue(time: CMTime(seconds: rate > 0 ? $0.from : $0.to, preferredTimescale: 1_000_000)) }, queue: .main) { [weak self] in
+            MainActor.assumeIsolated { if let self, let m = self.model { _ = self.skip(at: m.player.currentTime().seconds) } }
+        }
+    }
+    /// Jumps over a part that was taken out while playing, either way. True while it does.
+    func skip(at t: Double) -> Bool {
+        guard let model, let item = model.selected else { return false }
+        if skipping { return true }
+        let rate = model.player.rate; guard rate != 0, model.frozen == nil, let c = item.extras.ripples.first(where: { rate > 0 ? t >= $0.from - 0.004 && t < $0.to - 0.004 : t > $0.from && t <= $0.to }) else { return false }
+        let to = rate > 0 ? c.to : c.from - 0.01
+        if to <= 0 || to >= (rate > 0 ? min(model.rangeEnd ?? item.duration, item.duration) : item.duration) - 0.01 {   // nothing after it
+            model.player.pause(); let stay = max(0, rate > 0 ? c.from - 0.01 : c.to)
+            model.player.seek(to: CMTime(seconds: stay, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero); model.playhead = stay; return true
+        }
+        skipping = true; model.playhead = to
+        model.player.seek(to: CMTime(seconds: to, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { guard let self else { return }; self.skipping = false; if self.model?.player.rate == 1 { self.armFreezes() } } }
+        }
+        return true
+    }
+
     // MARK: Voiceovers
 
     private func startVoicesIfNeeded() { if !players.contains(where: { $0.player.isPlaying }) { startVoices() } }
@@ -97,9 +126,10 @@ final class LiveExtras: NSObject {
     private func stopVoices() { players.forEach { $0.player.stop() }; players = []; model?.player.volume = 1 }
     /// The video's own sound goes down while someone is talking over it.
     func balance() {
-        guard let model, let e = model.selected?.extras, !players.isEmpty else { return }
+        guard let model, let e = model.selected?.extras else { return }
         let talking = players.contains { $0.player.isPlaying && $0.player.currentTime > 0 && $0.player.currentTime < $0.player.duration }
-        model.player.volume = talking ? e.sound.volume : 1
+        let volume: Float = e.inGap(model.playhead) ? 0 : talking ? e.sound.volume : 1
+        if model.player.volume != volume { model.player.volume = volume }
     }
 
     // MARK: Recording
@@ -117,12 +147,12 @@ final class LiveExtras: NSObject {
             let r = try AVAudioRecorder(url: Self.folder.appendingPathComponent(name + ".m4a"), settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000])
             guard r.prepareToRecord() else { throw VBError(message: "The microphone didn't start.") }
             model.stopPlayback()
-            if model.playhead < item.start || model.playhead >= item.end - 0.05 { model.seek(item.start) }
+            if model.playhead < item.start || model.playhead >= item.lastShown - 0.05 { model.seek(item.start) }
             recordingStart = model.playhead; recordingFor = item.id; wasMuted = model.player.isMuted
             model.player.isMuted = true   // so the speakers don't end up in the recording
             guard r.record() else { model.player.isMuted = wasMuted; throw VBError(message: "The microphone didn't start.") }
             recorder = r; model.recording = true; model.status = "Recording. The video's sound is off so it isn't picked up."
-            model.stopAtRangeEnd(item.end); model.player.play()
+            model.stopAtRangeEnd(item.lastShown); model.player.play()
         } catch { model.status = "Couldn't record: \(error.localizedDescription)"; model.log?.add(model.status) }
     }
 
@@ -149,6 +179,7 @@ extension TrimModel {
         guard let item = selected, item.duration > 0 else { return }
         stopPlayback()
         let at = max(0, min(playhead, item.duration - 0.05))
+        guard item.extras.cutout(at: at) == nil else { status = "There's no picture in a gap to freeze."; return }
         if let f = Marks.nearest(at, in: item.extras.freezes), let i = item.extras.freezes.firstIndex(where: { $0.id == f.id }) { change { $0.freezes[i].seconds = seconds } }
         else { change { $0.freezes.append(Freeze(at: at, seconds: seconds)); $0.freezes.sort { $0.at < $1.at } } }
         var m = item.marks; m.hold(at: at); item.drawings = m.drawings
@@ -301,10 +332,10 @@ extension TrimModel {
     }
 
     private func sheetJob(_ item: TrimItem) throws -> Job {
-        let inside = item.markers.filter { $0 >= item.start && $0 < item.end }, count = sheetCount
+        let inside = item.liveMarkers.filter { $0 >= item.start && $0 < item.end }, count = sheetCount
         guard !sheetMarkers || !inside.isEmpty else { throw VBError(message: "Add a marker inside the trimmed range, or choose evenly spaced pictures.") }
         guard inside.count <= 500 || !sheetMarkers else { throw VBError(message: "A contact sheet can have up to 500 pictures.") }
-        let times = sheetMarkers ? inside : (0..<count).map { item.start + item.length * (Double($0) + 0.5) / Double(count) }
+        let times = sheetMarkers ? inside : item.extras.spread(count, from: item.start, to: item.end)
         let pictures = times.map { t in ContactSheet.Picture(time: t, label: TimeFormat.string(t) + (sheetMarkers && !item.info(t).note.isEmpty ? "  " + item.info(t).note : "")) }
         let url = item.url, turns = item.turns, drawings = item.overlays, shown = Self.shown(item), out = output(item, " contact sheet", "pdf")
         let title = "\(item.name)   \(TimeFormat.string(item.start))–\(TimeFormat.string(item.end))"

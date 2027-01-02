@@ -7,12 +7,12 @@ final class OverlayInstruction: NSObject, AVVideoCompositionInstructionProtocol,
     struct Mark { let drawing: Drawing, picture: CGRect, begin: Double, end: Double, first: Double, length: Double }
     let timeRange: CMTimeRange, enablePostProcessing = false, containsTweening = true, passthroughTrackID = kCMPersistentTrackID_Invalid
     let requiredSourceTrackIDs: [NSValue]?
-    let track: CMPersistentTrackID, transform: CGAffineTransform, natural: CGSize, marks: [Mark]
+    let track: CMPersistentTrackID, transform: CGAffineTransform, natural: CGSize, marks: [Mark], dark: [ClosedRange<Double>]
 
-    init(_ old: AVVideoCompositionInstructionProtocol, natural: CGSize, marks: [Mark]) {
+    init(_ old: AVVideoCompositionInstructionProtocol, natural: CGSize, dark: [ClosedRange<Double>], marks: [Mark]) {
         let layer = (old as? AVVideoCompositionInstruction)?.layerInstructions.first
         var t = CGAffineTransform.identity; _ = layer?.getTransformRamp(for: old.timeRange.start, start: &t, end: nil, timeRange: nil)
-        timeRange = old.timeRange; track = layer?.trackID ?? kCMPersistentTrackID_Invalid; transform = t; self.natural = natural; self.marks = marks
+        timeRange = old.timeRange; track = layer?.trackID ?? kCMPersistentTrackID_Invalid; transform = t; self.natural = natural; self.marks = marks; self.dark = dark
         requiredSourceTrackIDs = [NSNumber(value: track)]
     }
 }
@@ -41,7 +41,8 @@ final class OverlayRender: NSObject, AVVideoCompositing {
                 }
                 let size = request.renderContext.size, full = CGRect(origin: .zero, size: size)
                 var picture = CIImage(color: .black).cropped(to: full)
-                if let source = request.sourceFrame(byTrackID: plan.track) {
+                let now = request.compositionTime.seconds, gap = plan.dark.contains { now >= $0.lowerBound - 0.0005 && now < $0.upperBound - 0.0005 }
+                if !gap, let source = request.sourceFrame(byTrackID: plan.track) {
                     CVBufferPropagateAttachments(source, out)
                     let image = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()]), w = image.extent.width, h = image.extent.height
                     // The transform counts down from the top; Core Image counts up from the bottom.
@@ -50,7 +51,7 @@ final class OverlayRender: NSObject, AVVideoCompositing {
                     picture = (hypot(t.a, t.b) < 0.99 ? image.transformed(by: t, highQualityDownsample: true) : image.transformed(by: t)).composited(over: picture)
                 }
                 if readyFor != ObjectIdentifier(plan) { ready = [:]; readyFor = ObjectIdentifier(plan) }
-                let now = request.compositionTime.seconds, showing = plan.marks.indices.filter { now >= plan.marks[$0].begin && now < plan.marks[$0].end }
+                let showing = plan.marks.indices.filter { !gap && now >= plan.marks[$0].begin && now < plan.marks[$0].end }
                 ready = ready.filter { showing.contains($0.key) }
                 for i in showing {
                     let m = plan.marks[i], look = m.drawing.moves ? m.drawing.look(after: now - m.first, of: m.length) : .full

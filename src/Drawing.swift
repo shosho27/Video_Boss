@@ -202,17 +202,17 @@ enum DrawingPainter {
 
     /// Drawings for one stretch of a video macOS renders, one for each of its instructions. `picture` is where that stretch's picture
     /// sits in the frame, and `offset` turns source time into the time the renderer uses.
-    struct Overlay { let drawings: [Drawing], picture: CGRect, natural: CGSize, start: Double, end: Double, offset: Double; var extras = Extras() }
+    struct Overlay { let drawings: [Drawing], picture: CGRect, natural: CGSize, start: Double, end: Double, offset: Double; var extras = Extras(), dark: [ClosedRange<Double>] = [] }   // `dark`: gaps, in the renderer's time
 
     static func add(_ overlays: [Overlay], to composition: AVMutableVideoComposition) {
-        guard overlays.contains(where: { !$0.drawings.isEmpty }) else { return }
+        guard overlays.contains(where: { !$0.drawings.isEmpty || !$0.dark.isEmpty }) else { return }
         composition.instructions = zip(composition.instructions, overlays).map { old, o in
-            OverlayInstruction(old, natural: o.natural, marks: o.drawings.compactMap { d in
-                let from = max(d.start, o.start), to = min(d.end, o.end); guard to > from else { return nil }
-                let time = { (t: Double) in t + o.offset + o.extras.frozen(from: o.start, to: t) - Drawing.slack }
+            OverlayInstruction(old, natural: o.natural, dark: o.dark, marks: o.drawings.compactMap { d in
+                let from = max(d.start, o.start), to = min(d.end, o.end); guard to > from, !o.extras.hides(from, to) else { return nil }
+                let time = { (t: Double) in t + o.offset + o.extras.added(from: o.start, to: t) - Drawing.slack }
                 // When it really starts, also if that is before this stretch.
-                let held = o.extras.frozen(from: d.start, to: d.end), length = d.isHeld && held > 0 ? held : d.end - d.start + held   // as on the timeline
-                let first = d.start >= o.start ? time(d.start) : d.start + o.offset - o.extras.frozen(from: d.start, to: o.start) - Drawing.slack
+                let held = o.extras.added(from: d.start, to: d.end), length = d.isHeld && held > 0 ? held : d.end - d.start + held   // as on the timeline
+                let first = d.start >= o.start ? time(d.start) : d.start + o.offset - o.extras.added(from: d.start, to: o.start) - Drawing.slack
                 return .init(drawing: d, picture: o.picture, begin: from == o.start ? -1 : time(from), end: to == o.end ? .infinity : time(to), first: first, length: length)
             })
         }

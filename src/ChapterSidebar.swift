@@ -10,10 +10,10 @@ struct ChapterSidebar: View {
 
     /// Same numbering as `Chapters.list`: a saved video gets an extra chapter at its start when no marker is there.
     static func rows(_ item: TrimItem) -> [Row] {
-        let inside = item.markers.filter { $0 >= item.start && $0 < item.end - TrimModelLimits.minLength }
+        let inside = item.liveMarkers.filter { $0 >= item.start && $0 < item.end - TrimModelLimits.minLength }
         let opens = inside.first.map { $0 - item.start >= 0.5 } ?? false
         var n = opens ? 1 : 0, out: [Row] = []
-        for m in item.markers {
+        for m in item.liveMarkers {
             let used = inside.contains(m), note = item.info(m).note.trimmingCharacters(in: .whitespacesAndNewlines)
             if used {
                 if opens, n == 1 { out.append(Row(time: item.start, title: "Chapter 1", color: nil, used: true)) }

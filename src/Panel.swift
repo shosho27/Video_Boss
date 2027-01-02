@@ -97,7 +97,7 @@ struct FloatingPanel: View {
     private var title: some View {
         HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-            Text(model.chosenDrawing?.kind.rawValue ?? (model.chosenFreeze != nil ? "Freeze" : "New drawings")).font(.headline)
+            Text(model.chosenDrawing?.kind.rawValue ?? (model.chosenFreeze != nil ? "Freeze" : model.chosenPiece.map { $0.gap ? "Gap" : "Piece" } ?? "New drawings")).font(.headline)
             Spacer()
             Button { wantsDock = !docked } label: { Image(systemName: docked ? "macwindow.on.rectangle" : "sidebar.right") }
                 .disabled(!docked && !fits).help(docked ? "Let it float" : fits ? "Keep it at the right edge" : "Make the window wider to keep it at the right edge").accessibilityLabel(docked ? "Float panel" : "Dock panel")
@@ -120,6 +120,7 @@ struct FloatingPanel: View {
     @ViewBuilder private var settings: some View {
         if let d = model.chosenDrawing { DrawingSettings(d: d, item: item, model: model).id(d.id) }
         else if let f = model.chosenFreeze { freeze(f).id(f.id) }
+        else if let p = model.chosenPiece { piece(p) }
         else {
             VStack(alignment: .leading, spacing: 10) {
                 Swatches(model: model, now: model.pen.hex)
@@ -129,6 +130,13 @@ struct FloatingPanel: View {
                 Text("Click a drawing or a freeze to change it.").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+    private func piece(_ p: VideoPiece) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(TimeFormat.string(p.from)) to \(TimeFormat.string(p.to)), \(TimeFormat.string(p.to - p.from)) long").monospacedDigit()
+            Button(p.gap ? "Close the gap" : "Take it out") { _ = model.removePiece(gap: false) }.help("Everything after it moves up (Delete)")
+            if !p.gap { Button("Take it out and leave a gap") { _ = model.removePiece(gap: true) }.help("The gap plays black and silent (Option-Delete)") }
+        }.controlSize(.small).disabled(model.busy)
     }
     private func freeze(_ f: Freeze) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -156,7 +164,7 @@ struct FloatingPanel: View {
     }
     private func none(_ s: String) -> some View { Text(s).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
     private func count(_ p: Part) -> Int {
-        switch p { case .markers: item.markers.count; case .drawings: item.drawings.count; case .freezes: item.extras.freezes.count; case .voices: item.extras.voices.count; case .captions: item.extras.captions.count }
+        switch p { case .markers: item.liveMarkers.count; case .drawings: item.liveDrawings.count; case .freezes: item.marks.freezes.count; case .voices: item.extras.voices.count; case .captions: item.extras.captions.count }
     }
 
     private struct Edge: ViewModifier {

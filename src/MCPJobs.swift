@@ -294,13 +294,21 @@ final class AgentJobs: ObservableObject {
             return Caption(start: a, end: b, text: text)
         }.sorted { $0.start < $1.start }
         e.sound = try pick("voiceover_sound", .lower); e.place = try pick("caption_place", .bottom); e.size = try pick("caption_size", .medium)
+        e.cuts = try (piece["cuts"] as? [Any] ?? []).map { guard let t = $0 as? Double, t.isFinite, t > 0 else { throw VBError(message: "cuts must be times in seconds, above 0.") }; return t }
+        if piece["cuts"] != nil, !(piece["cuts"] is [Any]) || e.cuts.count > 1000 { throw VBError(message: "cuts must be a list of up to 1000 times.") }
+        e.removed = try list("removed", 1000).map {
+            guard let a = $0["start"] as? Double, let b = $0["end"] as? Double, a.isFinite, b.isFinite, a >= 0, b - a >= Marks.shortestPiece, $0["leave_gap"] == nil || $0["leave_gap"] is Bool else { throw VBError(message: "A removed part needs start and end, at least 0.05 seconds apart, and optionally leave_gap.") }
+            return Cutout(from: a, to: b, gap: $0["leave_gap"] as? Bool ?? false)
+        }
+        e.tidyCuts()
         if let given = piece["animate"] { guard let on = given as? Bool else { throw VBError(message: "animate must be true or false.") }; e.still = !on }
         return e
     }
     /// The same, as a request.
     static func describe(_ e: Extras, captions: Bool) -> [String: Any] {
         var out: [String: Any] = ["freezes": e.freezes.map { ["at": $0.at, "seconds": $0.seconds] }, "voiceovers": e.voices.map { ["path": $0.path, "start": $0.start] as [String: Any] },
-                                  "voiceover_sound": e.sound.rawValue, "caption_place": e.place.rawValue, "caption_size": e.size.rawValue, "animate": !e.still]
+                                  "voiceover_sound": e.sound.rawValue, "caption_place": e.place.rawValue, "caption_size": e.size.rawValue, "animate": !e.still,
+                                  "cuts": e.cuts, "removed": e.removed.map { ["start": $0.from, "end": $0.to, "leave_gap": $0.gap] as [String: Any] }]
         if captions, e.showCaptions { out["captions"] = e.captions.map { ["start": $0.start, "end": $0.end, "text": $0.text] as [String: Any] } }
         return out
     }
@@ -319,6 +327,7 @@ final class AgentJobs: ObservableObject {
             let turns = piece["turns"] as? Int ?? 0
             guard (0...3).contains(turns) else { throw VBError(message: "Turns must be between 0 and 3.") }
             let extra = try await extras(piece)
+            guard extra.keptLength(from: start, to: end) >= TrimModel.minLength else { throw VBError(message: "Nothing would be left of that range once the removed parts are gone.") }
             result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"]), drawings: Marks.snapped(try drawings(piece["drawings"]), to: extra.freezes), extras: extra))
         }
         return result

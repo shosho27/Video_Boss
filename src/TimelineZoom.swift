@@ -46,18 +46,17 @@ struct TimelinePictures: View {
     private struct Wanted: Equatable { let zoom: Double, first: Int, duration: Double }
 
     private struct Tile: Identifiable { let id: String, k: Int, x: CGFloat, cut: CGFloat, width: CGFloat }
-    /// The pictures sit on the video's own time, so they slide over when a freeze grows. One with a freeze in it is cut in two.
+    /// The pictures sit on the video's own time, so they slide over when a freeze grows. One with a freeze or a cut-out part in it is cut in two.
     private func tiles(_ each: Double, _ w: CGFloat) -> [Tile] {
-        let m = item.marks, scale = w / CGFloat(item.viewSpan); var out: [Tile] = [], from = 0.0, shift = 0.0
-        for (n, f) in (m.freezes.map { ($0.at, $0.seconds) } + [(item.duration, 0.0)] as [(Double, Double)]).enumerated() {
-            let a = max(from, item.viewStart - shift), b = min(f.0, item.viewEnd - shift)
+        let m = item.marks, scale = w / CGFloat(item.viewSpan); var out: [Tile] = []
+        for (n, r) in m.runs.enumerated() {
+            let shift = r.shift, a = max(r.from, item.viewStart - shift), b = min(r.to, item.viewEnd - shift)
             if b > a {
                 for k in Int(a / each)...max(Int(a / each), Int((b / each).rounded(.up)) - 1) {
                     let l = max(a, Double(k) * each), r = min(b, Double(k + 1) * each); guard r > l else { continue }
                     out.append(Tile(id: "\(n)-\(k)", k: k, x: CGFloat(l + shift - item.viewStart) * scale, cut: CGFloat(l - Double(k) * each) * scale, width: CGFloat(r - l) * scale))
                 }
             }
-            from = f.0; shift += f.1
         }
         return out
     }
