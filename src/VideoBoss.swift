@@ -76,7 +76,7 @@ struct VideoBossApp: App {
     var body: some Scene {
         WindowGroup("Video Boss") {
             ContentView().environmentObject(log).environmentObject(app).frame(minWidth: 820, minHeight: 640)
-                .onAppear { delegate.trim = app.trim }
+                .onAppear { delegate.trim = app.trim }.background(CloseGuard(model: app.trim))
         }
         .commands {
             CommandGroup(before: .saveItem) {

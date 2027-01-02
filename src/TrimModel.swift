@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class TrimItem: ObservableObject, Identifiable {
     let id = UUID()
-    let url: URL
+    @Published var url: URL              // changes only when a lost video is found again
     @Published var duration: Double = 0
     @Published var start: Double = 0
     @Published var end: Double = 0
@@ -22,6 +22,7 @@ final class TrimItem: ObservableObject, Identifiable {
     var sceneScan: SceneScan?
     var savedRange: (start: Double, end: Double)?   // from a project, applied once the video has loaded
     var savedBookmark: Data?
+    var savedDuration: Double?
     @Published var width = 0
     @Published var height = 0
     @Published var fps = 0.0
@@ -48,6 +49,7 @@ final class TrimModel: ObservableObject {
     @Published var projectURL: URL?
     @Published var drawingTool: Drawing.Kind? { didSet { if drawingTool != nil { razor = false } } }
     @Published var pen = Pen() { didSet { if pen.motion != oldValue.motion { pen.motion.keep() } } }
+    var ask = Questions()
     var endTyping: (() -> Void)?         // keeps the words being typed on the video, before another one comes up
     @Published var selectedDrawing: UUID? { didSet { if selectedDrawing != nil { selectedFreeze = nil; selectedPiece = nil } } }   // one thing at a time
     @Published var selectedFreeze: UUID? { didSet { if selectedFreeze != nil { selectedPiece = nil } } }
@@ -133,7 +135,16 @@ final class TrimModel: ObservableObject {
     }
 
     func add(_ urls: [URL]) {
+        var claimed = Set<UUID>()
         for url in urls where !items.contains(where: { $0.url == url }) {
+            // The one a project is missing goes under its edits.
+            let named = items.filter { $0.isLost && !claimed.contains($0.id) && $0.name.lowercased() == url.lastPathComponent.lowercased() }
+            let lost = Set(named.map(\.url.path)).count > 1 ? ask.which(named, url).map { named[$0] } : named.first
+            if let lost { claimed.insert(lost.id); Task { if (try? await reconnect(lost, to: url)) == true { select(lost.id) } else { append(url) } } } else { append(url) }
+        }
+    }
+    private func append(_ url: URL) {
+        do {
             let item = TrimItem(url: url)
             items.append(item)
             log?.add("Added \(url.lastPathComponent)")
@@ -201,13 +212,14 @@ final class TrimModel: ObservableObject {
         }
     }
 
-    func load(_ item: TrimItem, includeThumbnails: Bool = true) async {
+    func load(_ item: TrimItem, includeThumbnails: Bool = true, anyLength: Bool = false) async {
         let asset = AVURLAsset(url: item.url)
         do {
             let d = try await asset.load(.duration).seconds
             guard d.isFinite, d > 0 else { throw VBError(message: "Video has no duration.") }
             let tracks = try await asset.loadTracks(withMediaType: .video)
             guard !tracks.isEmpty else { throw VBError(message: "No video track macOS can read.") }
+            guard anyLength || item.fits(d) else { throw VBError(message: "This video is \(TimeFormat.string(d)) long, not the \(TimeFormat.string(item.neededLength)) your edits were made on.") }
             item.duration = d
             let end = min(d, item.savedRange?.end ?? d), start = max(0, item.savedRange?.start ?? 0)
             (item.start, item.end) = end - start >= Self.minLength ? (start, end) : (0, d)

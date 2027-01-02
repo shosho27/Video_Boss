@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.30.0 - 2027-01-02 (not released)
+Projects whose video has moved, reported by Shane.
+- Opening a project whose video can't be found asks where it is and says which edits are waiting. Show it the video, whatever its name is now, and every edit goes back on it. Others missing from the same folder are found along with it.
+- Not now keeps the project open with its edits. The video's place then has a **Find Video…** button, which is also in the video's right-click menu.
+- Loading the missing video yourself puts it under its edits. Before, it was added as a second video without any.
+- A video or voiceover of another length is never put in by itself, not even with the same name in the expected place. An older project, which doesn't know the length, asks you to check.
+- Finding one video only brings along files from the same old folder. Loading a video whose name fits two missing ones asks which it is.
+- The project keeps pointing to its own video until the new one has fully loaded.
+- Asks before using a video of another length, because markers and drawings could land in the wrong places. Projects now remember the length; older ones go by where the clip ended.
+- Fixed: after a folder was copied to another drive, the project could follow its video into the Trash instead of finding the copy right beside it.
+- Closing the window with unsaved edits asks whether to save them, as quitting and opening another project already did. Not saving keeps them until Video Boss quits.
+- MCP: find_video does the same for a clip whose error in status says the video is missing.
+- Tested with all 20 check suites; the new `Scripts/ui_checks.sh close` runs the real app window. Not yet seen by Shane.
+
 ## 0.29.0 - 2027-01-02 (not released)
 Step 4 of `TIMELINE_PLAN.md`: the razor.
 - ⌘K cuts at the frame on screen, and the Razor tool (C) cuts where you click the timeline. After a second cut, the piece between the two is selected. Click any other piece to select it. V or Esc puts the Razor away, as in Premiere.

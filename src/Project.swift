@@ -14,6 +14,7 @@ struct ProjectFile: Codable, Equatable {
         var markers: [Marker]
         var drawings: [Drawing]?     // missing when there are none
         var extras: Extras?          // freezes, voiceovers and captions
+        var duration: Double?        // of the whole video, to tell a different one apart
     }
     static let currentFormat = 1
     var format = currentFormat
@@ -22,7 +23,7 @@ struct ProjectFile: Codable, Equatable {
     var videos: [Video]
 
     /// What counts as an edit: not the selection, the app version or the bookmarks.
-    var edits: [Video] { videos.map { var v = $0; v.bookmark = nil; v.extras = v.extras?.plain; return v } }
+    var edits: [Video] { videos.map { var v = $0; v.bookmark = nil; v.duration = nil; v.extras = v.extras?.plain; return v } }
 }
 
 extension UTType { static let videoBossProject = UTType(filenameExtension: "videoboss") ?? .json }
@@ -30,8 +31,8 @@ extension UTType { static let videoBossProject = UTType(filenameExtension: "vide
 extension TrimModel {
     private func snapshot(bookmarks: Bool) -> ProjectFile {
         ProjectFile(savedBy: "Video Boss \(AppInfo.version)", selected: items.firstIndex { $0.id == selectedID }, videos: items.map { i in
-            .init(path: i.url.path, bookmark: bookmarks ? (try? i.url.bookmarkData()) ?? i.savedBookmark : nil, start: i.start, end: i.end, turns: i.turns,
-                  markers: i.savedMarkers, drawings: i.drawings.isEmpty ? nil : i.drawings, extras: i.extras.isEmpty ? nil : i.savedExtras(bookmarks))
+            .init(path: i.url.path, bookmark: bookmarks ? (i.isLost ? nil : try? i.url.bookmarkData()) ?? i.savedBookmark : nil, start: i.start, end: i.end, turns: i.turns,
+                  markers: i.savedMarkers, drawings: i.drawings.isEmpty ? nil : i.drawings, extras: i.extras.isEmpty ? nil : i.savedExtras(bookmarks), duration: i.isLost ? i.savedDuration : i.duration > 0 ? i.duration : i.savedDuration)
         })
     }
 
@@ -65,34 +66,33 @@ extension TrimModel {
         let opened = file.videos.map { v -> TrimItem in
             let item = TrimItem(url: Self.find(v.path, v.bookmark, beside: url))
             item.start = v.start; item.end = v.end; item.turns = ((v.turns % 4) + 4) % 4
-            item.savedRange = (v.start, v.end); item.savedBookmark = v.bookmark
+            item.savedRange = (v.start, v.end); item.savedBookmark = v.bookmark; item.savedDuration = v.duration
             item.setMarkers(v.markers); item.drawings = (v.drawings ?? []).map(\.checked); item.extras = v.extras ?? Extras()
             if ["Video Boss 0.23.0", "Video Boss 0.24.0"].contains(file.savedBy) {   // these left drawings up for three seconds after their own freeze
                 for i in item.drawings.indices where abs(item.drawings[i].end - item.drawings[i].start - Drawing.lasting) < 0.01 && Marks.nearest(item.drawings[i].start, in: item.extras.freezes)?.auto == true { item.drawings[i].end = item.drawings[i].start + Drawing.held }
             }
             item.drawings = Marks.snapped(item.drawings, to: item.extras.freezes)   // up to 0.26 some could miss their frozen frame
-            for i in item.extras.voices.indices { let o = item.extras.voices[i]; item.extras.voices[i].path = Self.find(o.path, o.bookmark, beside: url).path }
             return item
         }
+        for item in opened { for i in item.extras.voices.indices {   // one found elsewhere has to be as long as the one that was used
+            let o = item.extras.voices[i], u = Self.find(o.path, o.bookmark, beside: url); if u.path != o.path, await Self.sounds(u, like: o) { item.extras.voices[i].path = u.path }
+        } }
+        guard !busy else { throw VBError(message: "Wait for the current job to finish, or cancel it.") }
         items = opened
         select(file.selected.flatMap { opened.indices.contains($0) ? opened[$0].id : nil } ?? opened.first?.id)
         projectURL = url; savedEdits = snapshot(bookmarks: false).edits
         log?.add("Opened project \(url.path): \(opened.count) video\(opened.count == 1 ? "" : "s")")
-        for item in opened { await load(item, includeThumbnails: false) }
+        var unsure: [String] = []
+        for (k, item) in opened.enumerated() {
+            await load(item, includeThumbnails: false)
+            let place = URL(fileURLWithPath: file.videos[k].path); guard item.url.path != place.path else { continue }
+            if item.isLost { item.url = place; if projectURL == url, savedEdits.indices.contains(k) { savedEdits[k].path = place.path } }   // not the same video after all, so the project goes on looking for its own
+            else if !item.surely(item.duration) { unsure.append(item.name) }
+        }
         let missing = opened.filter { $0.loadError != nil }
-        status = missing.isEmpty ? "Opened \(url.lastPathComponent)" : "Opened \(url.lastPathComponent), but can't open: \(missing.map(\.name).joined(separator: ", "))"
+        status = missing.isEmpty ? "Opened \(url.lastPathComponent)" + (unsure.isEmpty ? "" : ". Check that this is the right video, found in a new place: \(unsure.joined(separator: ", "))") : "Opened \(url.lastPathComponent), but can't open: \(missing.map(\.name).joined(separator: ", ")). Click Find Video to show where it is; your edits are safe."
         if let item = selected { seek(item.start) }
         for item in opened where item.loadError == nil { await loadThumbnails(item) }
-    }
-
-    /// The saved place first, then wherever macOS says it went, then the project's own folder.
-    private static func find(_ path: String, _ bookmark: Data?, beside project: URL) -> URL {
-        let saved = URL(fileURLWithPath: path), here = { (u: URL) in FileManager.default.fileExists(atPath: u.path) }
-        if here(saved) { return saved }
-        var stale = false
-        if let b = bookmark, let u = try? URL(resolvingBookmarkData: b, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale), here(u) { return u }
-        let beside = project.deletingLastPathComponent().appendingPathComponent(saved.lastPathComponent)
-        return here(beside) ? beside : saved
     }
 
     // MARK: Menu actions
@@ -131,19 +131,16 @@ extension TrimModel {
 
     private func openFromMenu(_ url: URL) {
         Task {
-            do { try await openProject(at: url); RecentProjects.shared.add(url) }
+            do { try await openProject(at: url); RecentProjects.shared.add(url); askForLost() }
             catch { status = error.localizedDescription; log?.add("Open project: \(status)"); NSSound.beep() }
         }
     }
 
     /// Asks about unsaved work. True means go ahead.
-    func okToLoseEdits(_ doing: String) -> Bool {
+    func okToLoseEdits(_ doing: String, closing: Bool = false) -> Bool {
         guard hasUnsavedWork else { return true }
-        let alert = NSAlert()
-        alert.messageText = projectURL.map { "Save changes to \($0.deletingPathExtension().lastPathComponent)?" } ?? "Save your edits as a project?"
-        alert.informativeText = "Your unsaved edits will be lost by \(doing)."
-        for title in ["Save", "Cancel", "Don't Save"] { alert.addButton(withTitle: title) }
-        switch alert.runModal() {
+        let title = projectURL.map { "Save changes to \($0.deletingPathExtension().lastPathComponent)?" } ?? "Save your edits as a project?"
+        switch ask.save(title, closing ? "You have unsaved edits. If you don't save them now, they stay until you quit Video Boss." : "Your unsaved edits will be lost by \(doing).") {
         case .alertFirstButtonReturn: return saveProject()
         case .alertThirdButtonReturn: return true
         default: return false
@@ -179,6 +176,26 @@ struct ProjectMenu: View {
             Button("Save Project") { model.saveProject() }.disabled(model.items.isEmpty)
             Button("Save Project As…") { model.saveProject(asNew: true) }.disabled(model.items.isEmpty)
         }.fixedSize().help("Save your videos, trims, markers, notes and drawings to carry on later (⌘S)")
+    }
+}
+
+/// Asks before the window closes with unsaved work, by its red button or ⌘W. Everything else still goes to the window's own delegate.
+struct CloseGuard: NSViewRepresentable {
+    let model: TrimModel
+    func makeNSView(context: Context) -> Watcher { let v = Watcher(); v.model = model; return v }
+    func updateNSView(_ v: Watcher, context: Context) { v.model = model; v.attach() }
+
+    final class Watcher: NSView, NSWindowDelegate {
+        weak var model: TrimModel?
+        private weak var own: NSWindowDelegate?
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); attach() }
+        func attach() { guard let window, window.delegate !== self else { return }; own = window.delegate; window.delegate = self }
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            guard own?.windowShouldClose?(sender) ?? true else { return false }
+            return model?.okToLoseEdits("closing the window", closing: true) ?? true
+        }
+        override func responds(to s: Selector!) -> Bool { super.responds(to: s) || own?.responds(to: s) == true }
+        override func forwardingTarget(for s: Selector!) -> Any? { own?.responds(to: s) == true ? own : super.forwardingTarget(for: s) }
     }
 }
 

@@ -15,7 +15,7 @@ final class MCPBridge: ObservableObject {
     /// Off until Shane turns it on in the window. Read for every request, so switching off takes effect at once.
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "mcpEnabled") }
     private static let actions = ["open_videos": "adding videos to the window", "set_timeline": "arranging the window's clips", "select_clip": "selecting a clip",
-                                  "seek": "moving the player", "preview": "showing a preview", "set_markers": "marking up a clip", "set_drawings": "drawing on a clip", "set_freezes": "adding freezes", "set_voiceovers": "adding a voiceover", "set_captions": "adding captions", "read_captions": "reading captions", "save_project": "saving a project", "open_project": "opening a project", "read_transcript": "reading a transcript's wording"]
+                                  "seek": "moving the player", "preview": "showing a preview", "set_markers": "marking up a clip", "set_drawings": "drawing on a clip", "set_freezes": "adding freezes", "set_voiceovers": "adding a voiceover", "set_captions": "adding captions", "read_captions": "reading captions", "save_project": "saving a project", "open_project": "opening a project", "find_video": "finding a missing video", "read_transcript": "reading a transcript's wording"]
 
     func serve(app: AppState, log: SessionLog) async {
         do { try MCPTransport.prepare() } catch { log.add("MCP unavailable: \(error.localizedDescription)"); return }
@@ -160,7 +160,7 @@ final class MCPBridge: ObservableObject {
                   ["http", "https"].contains(parts.scheme?.lowercased() ?? ""), parts.host != nil else { throw fail("url must start with http:// or https://.") }
             return url
         }
-        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "set_drawings", "set_freezes", "set_cuts", "set_voiceovers", "set_captions", "open_project"].contains(name) {
+        if ["open_videos", "set_timeline", "select_clip", "seek", "preview", "set_markers", "set_drawings", "set_freezes", "set_cuts", "set_voiceovers", "set_captions", "open_project", "find_video"].contains(name) {
             guard !trim.busy else { throw fail("The window is busy exporting. Use export, which runs separately.") }
             app.tab = 2
         }
@@ -291,6 +291,11 @@ final class MCPBridge: ObservableObject {
             }
             guard !trim.hasUnsavedWork else { throw fail("The window has unsaved edits. Ask Shane to save the project first.") }
             try await trim.openProject(at: file)
+            return ["ok": true, "message": trim.status, "queue_revision": revision(trim)]
+        case "find_video":
+            guard let i = args["index"] as? Int, i > 0, i <= trim.items.count else { throw fail("Invalid index.") }
+            let item = trim.items[i - 1]; guard item.isLost else { throw fail("This clip's video isn't missing.") }
+            guard try await trim.reconnect(item, to: try AgentJobs.file(args["path"])) else { throw fail("That video has another length than the one this clip was edited on, so nothing was changed. Ask Shane to choose it in the window.") }
             return ["ok": true, "message": trim.status, "queue_revision": revision(trim)]
         case "select_clip":
             guard let i = args["index"] as? Int, i > 0, i <= trim.items.count else { throw fail("Invalid index.") }

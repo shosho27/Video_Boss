@@ -186,7 +186,7 @@ def guards():
     switches(**{"claude-code": True, "grok": True})
     a = clip("One.mp4"); c, d = Agent("claude-code"), Agent("grok-cli")
     names = [t["name"] for t in c.ask("tools/list")["tools"]]
-    check("no tool turns the switch on", len(names) == 29 and not [n for n in names if re.search("enable|switch|setting", n)], names)
+    check("no tool turns the switch on", len(names) == 30 and not [n for n in names if re.search("enable|switch|setting", n)], names)
     check("helper version matches the app", c.hello["serverInfo"]["version"] == Path("VERSION").read_text().strip())
     launch(False); check("off is reported", c.ready()["mcp_switch"] == "off")
     for n in names:
@@ -238,7 +238,12 @@ def guards():
     c.ok("set_timeline", segments=[{"path": a}], queue_revision=c.ok("status")["queue_revision"]); c.refused("open_project", path=p1)
     c.ok("open_project", path=p1, queue_revision=c.ok("status")["queue_revision"]); s = c.ok("status")
     check("project opens as saved", Path(s["project"]).resolve() == Path(p1).resolve() and not s["unsaved_edits"] and [(x["start"], x["end"]) for x in s["clips"]] == [(3, 4), (0, 1)] and s["clips"][0]["markers"][0]["note"] == "Fast break" and len(s["clips"][0]["drawings"]) == 2 and s["clips"][0]["saved_length"] == 3 and s["clips"][0]["caption_count"] == 1, s)
-    for p in (p1, p2): os.remove(p)
+    lost = MEDIA / "Lost.mp4"; lost.write_bytes(Path(a).read_bytes()); c.ok("set_timeline", segments=[{"path": str(lost), "start": 1, "markers": [{"time": 2, "note": "Press"}]}], queue_revision=rev()); p3 = c.ok("save_project", name="Lost")["path"]
+    kept = MEDIA / "elsewhere"; kept.mkdir(); c.ok("set_timeline", segments=[{"path": a}], queue_revision=rev()); lost.rename(kept / "x.mp4"); (kept / "y.mp4").write_bytes((kept / "x.mp4").read_bytes()); (kept / "x.mp4").unlink()
+    c.ok("open_project", path=p3, queue_revision=rev()); k = c.ok("status")["clips"][0]; check("a project with its video missing says so and keeps its edits", k["error"] and k["markers"][0]["note"] == "Press", k)
+    c.refused("find_video", index=1, path=str(kept / "no.mp4")); c.refused("find_video", index=5, path=str(kept / "y.mp4")); c.ok("find_video", index=1, path=str(kept / "y.mp4")); k = c.ok("status")["clips"][0]
+    check("find_video puts it back under them", not k["error"] and k["start"] == 1 and k["markers"][0]["note"] == "Press" and Path(k["path"]).name == "y.mp4", k); c.refused("find_video", index=1, path=a); p4 = c.ok("save_project", name="Found")["path"]
+    for p in (p1, p2, p3, p4): os.remove(p)
     c.refused("compress", path="relative.mp4"); c.refused("compress", path=str(MEDIA)); c.refused("export", segments=[{"path": a, "start": 3, "end": 2}])
     c.refused("download", url="file:///etc/hosts"); c.refused("download", url="--exec=x"); c.refused("transcribe"); c.refused("job", job_id="../x")
     c.refused("export", segments=[{"path": a}], output_dir="/no/such/folder")

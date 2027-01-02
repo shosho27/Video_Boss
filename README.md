@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.29.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.30.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -72,8 +72,11 @@ cloud service, nothing to install besides the app.
   their times, evenly spaced or one per marker with its note.
 - **Chapters:** markers become chapters, titled with their notes, in videos made with Save clip, Compress MP4 and Combine.
 - **Projects:** save your videos, trims, markers, notes, cuts, drawings, freezes, voiceovers and captions to a `.videoboss` file from the **Project** menu (⌘S) and carry on
-  later. **File → Open Recent** has your last ten.
-  A project points to your videos and voiceovers, so keep those files.
+  later. **Save Project As…** (⇧⌘S) saves a copy under another name and carries on in it. Closing the window or quitting with unsaved edits asks first.
+  **File → Open Recent** has your last ten.
+  A project points to your videos and voiceovers, so keep those files. If a video was moved, Video Boss looks for it, also beside the
+  project, and otherwise asks where it is; your edits go right back on it. Loading the missing video yourself does the same. Then save
+  the project so it remembers the new place.
 - **Resize the video** by dragging the handle under it. Double-click the handle to fit it to the window.
 - **Combine** several videos (each trimmed) into one, in the order you set.
 - **Split at markers** into one file per section.

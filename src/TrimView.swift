@@ -70,6 +70,7 @@ struct TrimView: View {
                             Button("Move up") { model.move(item.id, by: -1) }.disabled(index == 0)
                             Button("Move down") { model.move(item.id, by: 1) }.disabled(index == model.items.count - 1)
                             Divider()
+                            if item.isLost { Button("Find Video…") { Task { await model.locate(item) } }.disabled(model.busy) }
                             Button("Reveal in Finder") { model.reveal(item) }
                             Button("Remove") { model.remove(item.id) }
                         }
@@ -141,6 +142,7 @@ private struct ItemEditor: View {
                     VStack(alignment: .leading, spacing: 0) {
                         PlayerView(player: model.player).frame(height: videoHeight(in: space.size.height)).background(Color.black)
                             .overlay { DrawingCanvas(item: item, model: model, clock: model.clock) }
+                            .overlay { LostVideo(item: item, model: model) }
                         resizeHandle(in: space.size.height)
                         controls.background(GeometryReader { g in Color.clear.preference(key: ControlsHeight.self, value: g.size.height) })
                     }.padding(10)

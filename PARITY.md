@@ -36,3 +36,4 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Mac 0.27.0, not on Android: panel with any color, exact sizes and rotation for drawings.
 - [ ] Mac 0.28.0, not on Android: drawings animate in and out; typing text right on the video.
 - [ ] Mac 0.29.0, not on Android: razor, taking pieces out with or without a gap.
+- [ ] Mac 0.30.0, not on Android: projects ask where a missing video is.
