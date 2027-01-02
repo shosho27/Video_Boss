@@ -15,12 +15,21 @@ struct TrimView: View {
     @EnvironmentObject var app: AppState
     @ObservedObject var model: TrimModel
     @State private var dropTargeted = false
+    @AppStorage("panelShown") private var panelShown = true
+    @AppStorage("panelDocked") private var panelDocked = true
 
     var body: some View {
-        HSplitView {
-            queue.frame(minWidth: 180, idealWidth: 220, maxWidth: 280)
-            editor.frame(minWidth: 460)
-        }
+        GeometryReader { geo in
+            let dock = panelDocked && geo.size.width >= FloatingPanel.dockRoom
+            HSplitView {
+                queue.frame(minWidth: 180, idealWidth: 220, maxWidth: 280)
+                editor.frame(minWidth: 460)
+            }
+            .padding(.trailing, panelShown && dock && model.selected != nil ? FloatingPanel.width : 0)
+            // The same view docked or not, so one drag can pull it out and go on.
+            .overlay(alignment: .topTrailing) { if panelShown, let item = model.selected { FloatingPanel(item: item, model: model, docked: dock, room: geo.size) } }
+        }.coordinateSpace(name: "tab")
+        .onChange(of: model.typeInto) { _, id in if id != nil { panelShown = true } }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             for p in providers {
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -57,11 +66,12 @@ struct TrimView: View {
             }
             List(selection: Binding(get: { model.selectedID }, set: { model.select($0) })) {
                 ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                    QueueRow(item: item, number: index + 1).tag(item.id)
+                    QueueRow(item: item, number: index + 1, reveal: { model.reveal(item) }).tag(item.id)
                         .contextMenu {
                             Button("Move up") { model.move(item.id, by: -1) }.disabled(index == 0)
                             Button("Move down") { model.move(item.id, by: 1) }.disabled(index == model.items.count - 1)
                             Divider()
+                            Button("Reveal in Finder") { model.reveal(item) }
                             Button("Remove") { model.remove(item.id) }
                         }
                 }
@@ -97,8 +107,15 @@ struct TrimView: View {
 
 private struct QueueRow: View {
     @ObservedObject var item: TrimItem
-    let number: Int
+    let number: Int, reveal: () -> Void
     var body: some View {
+        HStack(spacing: 4) {
+            words.frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: reveal) { Image(systemName: "folder").frame(width: 22, height: 22).contentShape(Rectangle()) }
+                .buttonStyle(.borderless).help("Reveal in Finder").accessibilityLabel("Reveal in Finder")
+        }
+    }
+    private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(number). \(item.name)").lineLimit(1).truncationMode(.middle)
             Text(item.loadError ?? (item.duration > 0 ? "\(TimeFormat.string(item.start))–\(TimeFormat.string(item.end))" : "Loading…"))
@@ -196,8 +213,6 @@ private struct ItemEditor: View {
                 Spacer()
                 Button("Split at markers") { model.splitAtMarkers() }.fixedSize().disabled(model.busy || model.splitCount(item) < 2)
             }
-            if !item.markers.isEmpty { MarkerList(item: item, model: model) }
-            DrawingPanel(item: item, model: model)
             ExtrasPanel(item: item, model: model)
             HStack {
                 Button(model.batchMode && model.items.count >= 2 ? "Save all clips (\(model.items.count))" : item.height > 0 ? "Save clip (original \(min(item.width, item.height))p)" : "Save clip") { model.saveClip() }.disabled(model.busy || item.duration == 0)

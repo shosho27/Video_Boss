@@ -34,9 +34,13 @@ struct Marks: Equatable {
         return freezes.first { $0.auto == true && abs($0.at - d.start) < Self.near }
     }
 
-    /// A drawing that is only up during a freeze has to start on exactly that frame, or playback steps past it.
-    mutating func snap() {
-        for i in drawings.indices where drawings[i].isHeld { if let f = freeze(on: drawings[i].start) { drawings[i].start = f.at; drawings[i].end = f.at + Drawing.held } }
+    mutating func snap() { drawings = Self.snapped(drawings, to: extras.freezes) }
+    /// A drawing that starts within a hair of a freeze starts on exactly that frame. Otherwise it would only appear once the freeze is over.
+    static func snapped(_ drawings: [Drawing], to freezes: [Freeze]) -> [Drawing] {
+        drawings.map { old in
+            guard let f = freezes.min(by: { abs($0.at - old.start) < abs($1.at - old.start) }), abs(f.at - old.start) < near else { return old }
+            var d = old; d.start = f.at; if old.isHeld { d.end = f.at + Drawing.held }; return d
+        }
     }
     /// Drawings that lost their freeze show for three seconds again instead of a single frame.
     mutating func settle() {
@@ -136,7 +140,7 @@ struct Band: Identifiable {
                 list = m.extras.voices.map { let p = m.place($0.start); return Band(id: $0.id, row: row, from: p, to: p + $0.length, symbol: "mic", label: $0.url.deletingPathExtension().lastPathComponent) }
             } else {
                 let kind: Drawing.Kind = row == .text ? .text : row == .box ? .box : row == .circle ? .circle : .arrow
-                list = m.drawings.filter { $0.kind == kind }.map { let s = m.span($0); return Band(id: $0.id, row: row, from: s.from, to: s.to, symbol: kind.symbol, label: kind == .text ? $0.text : kind.rawValue, ink: Color(nsColor: $0.color.color)) }
+                list = m.drawings.filter { $0.kind == kind }.map { let s = m.span($0); return Band(id: $0.id, row: row, from: s.from, to: s.to, symbol: kind.symbol, label: kind == .text ? $0.text : kind.rawValue, ink: Color(nsColor: $0.nsColor)) }
             }
             var ends: [Double] = []
             for b in list.enumerated().sorted(by: { ($0.element.from, $0.offset) < ($1.element.from, $1.offset) }).map(\.element) {
@@ -222,6 +226,7 @@ struct EditTimeline: View {
         let p = m.place(f.at), left = px(p), width = max(3, px(p + f.seconds) - left), roomy = width >= Self.wide, per = item.viewSpan / Double(w)
         return ZStack {
             Rectangle().fill(Color(red: 0.55, green: 0.83, blue: 0.96)).overlay(Rectangle().strokeBorder(Color(red: 0.16, green: 0.52, blue: 0.72), lineWidth: roomy ? 1.5 : 0))
+            if model.chosenFreeze?.id == f.id { Rectangle().strokeBorder(.white, lineWidth: 3) }
             if roomy {
                 VStack(spacing: 2) {
                     Image(systemName: "snowflake").font(.system(size: 15, weight: .semibold))
@@ -230,7 +235,7 @@ struct EditTimeline: View {
             }
         }
         .frame(width: width, height: h).clipped().contentShape(Rectangle())
-        .onTapGesture { model.seek(f.at) }
+        .onTapGesture { model.seek(f.at); model.selectedDrawing = nil; model.selectedFreeze = f.id }
         .gesture(edit(per) { $0.moveFreeze(f.id, by: $1) } said: { "Freeze moved to \(TimeFormat.string($0.freezes.first { $0.id == f.id }?.at ?? 0))." })
         .overlay(alignment: .trailing) {
             if roomy, m.place(f.at) + f.seconds <= item.viewEnd + 1e-6 {
@@ -313,7 +318,7 @@ struct EditTimeline: View {
     }
     private func flags(_ m: Marks, _ px: @escaping (Double) -> CGFloat, _ w: CGFloat, _ span: Double) -> some View {
         ForEach(Self.flags(m, item, w)) { f in
-            Button { item.zoomIn(on: f.freezes, width: Double(w)); model.seek(f.freezes[0].at) } label: {
+            Button { item.zoomIn(on: f.freezes, width: Double(w)); model.seek(f.freezes[0].at); model.selectedDrawing = nil; model.selectedFreeze = f.freezes[0].id } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "snowflake").font(.system(size: 10, weight: .bold))
                     Text(f.freezes.count == 1 ? "Freeze" : "\(f.freezes.count) freezes").font(.caption2.bold()).lineLimit(1)
@@ -351,7 +356,17 @@ struct TimelineTools: View {
             Divider().frame(height: 16)
             DrawingTools(item: item, model: model, names: names)
             FreezeMenu(model: model).disabled(model.busy)
+            PanelButton(model: model)
             Spacer(minLength: 0)
         }
+    }
+}
+
+private struct PanelButton: View {
+    @ObservedObject var model: TrimModel
+    @AppStorage("panelShown") private var shown = true
+    var body: some View {
+        Button { shown.toggle() } label: { HStack(spacing: 5) { Circle().fill(Color(nsColor: Drawing.color(model.chosenDrawing?.paintHex ?? model.pen.hex) ?? .red)).overlay(Circle().stroke(.gray.opacity(0.6))).frame(width: 10, height: 10); Image(systemName: "slider.horizontal.3") } }
+            .help("\(shown ? "Hide" : "Show") the panel with colors, sizes and lists (H)").accessibilityLabel(shown ? "Hide panel" : "Show panel")
     }
 }

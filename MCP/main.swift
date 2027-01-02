@@ -22,8 +22,10 @@ let drawings: Object = ["type": "array", "maxItems": 200, "description": "Arrows
                                                                    "x1": number("Arrow: tail. Circle or Box: one corner. Text: its middle."), "y1": number("Goes with x1; 0 is the top."),
                                                                    "x2": number("Arrow: tip. Circle or Box: opposite corner. Not for Text."), "y2": number("Goes with x2."),
                                                                    "start": number("When it appears, in seconds of the source video."), "end": number("When it goes away."),
-                                                                   "color": choice(["Red", "Yellow", "Orange", "Green", "Cyan", "Blue", "White"], "Default Red."),
-                                                                   "size": choice(["Small", "Medium", "Large"], "Line thickness or text size. Default Medium."), "text": text("The words, for Text.")] as Object,
+                                                                   "color": text("Red, Yellow, Orange, Green, Cyan, Blue, White, or any color as #RRGGBB. Default Red."),
+                                                                   "size": choice(["Small", "Medium", "Large"], "Line thickness or text size. Default Medium."),
+                                                                   "size_pixels": number("Exact line thickness (1 to 60) or text size (16 to 300), in pixels of a 1080p picture. Used instead of size."),
+                                                                   "rotation": number("Degrees clockwise around its middle, -180 to 180. Default 0."), "text": text("The words, for Text.")] as Object,
                                   "required": ["kind", "x1", "y1", "start", "end"], "additionalProperties": false] as Object]
 let extraParts: [String: Object] = [
     "freezes": ["type": "array", "maxItems": 100, "description": "Frames held still and silent, which makes the saved clip longer. Drawings that start at the same time show during the freeze.",

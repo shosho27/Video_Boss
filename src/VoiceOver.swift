@@ -156,7 +156,7 @@ extension TrimModel {
     }
 
     func addVoice(_ url: URL, length: Double, at start: Double, to item: TrimItem) {
-        item.past.append((item.drawings, item.extras))
+        remember(item.marks, in: item)
         item.extras.voices.append(Voice(path: url.path, start: start, length: length, bookmark: try? url.bookmarkData())); item.extras.voices.sort { $0.start < $1.start }
         status = "Voiceover added at \(TimeFormat.string(start)), \(TimeFormat.string(length)) long."; log?.add("\(item.name): voiceover \(url.path)")
     }
@@ -200,7 +200,7 @@ extension TrimModel {
             guard t.hasResult || t.status.hasPrefix("Done") else { throw VBError(message: t.status) }
             let made = CaptionFile.short(CaptionFile.parse(t.srt)).map { Caption(start: start + $0.start, end: min(end, start + $0.end), text: $0.text) }.filter { $0.end > $0.start }
             guard !made.isEmpty else { return "No speech found in this part of the video." }
-            item.past.append((item.drawings, item.extras))
+            remember(item.marks, in: item)
             item.extras.captions = (item.extras.captions.filter { $0.end <= start || $0.start >= end } + made).sorted { $0.start < $1.start }
             return "Made \(made.count) caption\(made.count == 1 ? "" : "s"). Check the wording in the list, since names are often wrong."
         }

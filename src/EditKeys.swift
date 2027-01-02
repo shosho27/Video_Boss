@@ -45,8 +45,8 @@ struct EditKeys: NSViewRepresentable {
                   let model, model.selected.map({ $0.duration > 0 }) == true else { return false }
             let held = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if held == .command, event.charactersIgnoringModifiers?.lowercased() == "z" { return model.undoDrawing() }
-            if held.isEmpty, [51, 117].contains(event.keyCode) { return model.removeDrawing(model.selectedDrawing) }
-            if held.isEmpty, event.keyCode == 53, model.drawingTool != nil || model.selectedDrawing != nil { model.drawingTool = nil; model.selectedDrawing = nil; return true }
+            if held.isEmpty, [51, 117].contains(event.keyCode) { return model.removeDrawing(model.selectedDrawing) || model.removeFreeze(model.chosenFreeze?.id) }
+            if held.isEmpty, event.keyCode == 53, model.drawingTool != nil || model.selectedDrawing != nil || model.selectedFreeze != nil { model.drawingTool = nil; model.selectedDrawing = nil; model.selectedFreeze = nil; return true }
             if event.keyCode == 123 || event.keyCode == 124, held.isSubset(of: .shift) {
                 model.step((event.keyCode == 124 ? 1 : -1) * (held.contains(.shift) ? 10 : 1))
                 return true
@@ -57,9 +57,10 @@ struct EditKeys: NSViewRepresentable {
             }
             // Up and down belong to the video list when there are no markers to move between.
             if held.isEmpty, event.keyCode == 125 || event.keyCode == 126, model.selected?.markers.isEmpty == false { model.goToMarker(event.keyCode == 125 ? 1 : -1); return true }
-            guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o", "m"].contains(key) else { return false }
+            guard held.isEmpty, let key = event.charactersIgnoringModifiers?.lowercased(), ["j", "k", "l", "i", "o", "m", "h"].contains(key) else { return false }
             guard !event.isARepeat else { return true }   // holding L shouldn't race up to full speed
             switch key {
+            case "h": UserDefaults.standard.set(!(UserDefaults.standard.object(forKey: "panelShown") as? Bool ?? true), forKey: "panelShown")
             case "j": model.shuttle(-1)
             case "k": model.stopPlayback()
             case "l": model.shuttle(1)

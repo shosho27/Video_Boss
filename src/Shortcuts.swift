@@ -12,7 +12,7 @@ struct ShortcutsView: View {
         ("Playing", [("Space", "Play or pause the range"), ("J  K  L", "Back, pause, play. J or L again goes faster, up to 8×"), ("←  →", "One frame back or forward. With Shift, 10 frames")]),
         ("Trimming and markers", [("I  O", "Start or end the clip at this frame"), ("M", "Add a marker"), ("↑  ↓", "Previous or next marker")]),
         ("Timeline", [("−  +  or  [  ]", "Zoom out or in")]),
-        ("Drawings", [("Delete", "Remove the selected drawing"), ("Esc", "Put the tool away, or select nothing"), ("⌘Z", "Undo the last change to drawings, freezes, voiceovers or captions")]),
+        ("Drawings", [("H", "Show or hide the panel with colors, sizes and lists"), ("Delete", "Remove the selected drawing or freeze"), ("Esc", "Put the tool away, or select nothing"), ("⌘Z", "Undo the last change to drawings, freezes, voiceovers or captions")]),
         ("Projects", [("⌘O", "Open a project"), ("⌘S", "Save the project"), ("⇧⌘S", "Save it under another name")]),
     ]
     var body: some View {

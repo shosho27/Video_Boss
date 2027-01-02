@@ -8,8 +8,9 @@
 # drawing = arrows, circles, boxes and text: drawing them, and every kind of saved file showing them.
 # extras = freezes, voiceovers, captions, GIF, MP3 and contact sheets. It never uses the microphone.
 # zoom = the timeline's − and + buttons, and editing while zoomed in.
+# panel = the floating panel: colors, sliders, number boxes, rotation, lists, docking, and saved files showing it all.
 # timeline = dragging freezes and bands, flags, and the white line, compared with the saved video.
-# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras|zoom|timeline ["dist/Video Boss.app"]
+# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras|zoom|timeline|panel ["dist/Video Boss.app"]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SUITE="$1"; APP="${2:-dist/Video Boss.app}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -20,4 +21,7 @@ sed -i '' 's/^@main$//' "$T/VideoBoss.swift"
 "$APP/Contents/Helpers/ffmpeg" -y -v error -f lavfi -i testsrc=size=640x360:rate=30000/1001:duration=12 -f lavfi -i sine=duration=12 -pix_fmt yuv420p "$T/t.mp4"
 # The program's name decides where its settings are kept, so suites that run side by side don't change each other's.
 xcrun swiftc -module-name Checks -swift-version 5 -Onone -target "$(uname -m)-apple-macos14.2" "$T"/*.swift -o "$T/Checks.app/Contents/MacOS/Checks-$SUITE"
+SHOW=NO; case "$SUITE" in panel|marker|zoom) SHOW=YES;; esac   # the panel covers part of the video in these small windows
+for k in palette panelDocked panelRight panelTop panelList; do defaults delete "Checks-$SUITE" $k >/dev/null 2>&1 || true; done
+defaults write "Checks-$SUITE" panelShown -bool $SHOW
 VB_MCP_DIR="$T/mcp" perl -e 'alarm 60; exec @ARGV' "$T/Checks.app/Contents/MacOS/Checks-$SUITE" "$T/t.mp4" "${PICTURE:-$T/window.png}"

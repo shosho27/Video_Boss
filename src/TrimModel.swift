@@ -47,9 +47,10 @@ final class TrimModel: ObservableObject {
     @Published var selectedID: UUID?
     @Published var projectURL: URL?
     @Published var drawingTool: Drawing.Kind?
-    @Published var drawingInk = Drawing.Ink.red
-    @Published var drawingSize = Drawing.Size.medium
-    @Published var selectedDrawing: UUID?
+    @Published var pen = Pen()
+    @Published var selectedDrawing: UUID? { didSet { if selectedDrawing != nil { selectedFreeze = nil } } }   // one thing at a time
+    @Published var selectedFreeze: UUID?
+    var lastTune: (what: String, at: Double)?
     @Published var frozen: UUID?         // the freeze being shown while playing
     var frozenFor: Double { get { clock.frozenFor } set { clock.frozenFor = newValue } }   // and for how long already
     var thawed: UUID?                    // the one that just ended, until something else is shown
@@ -243,7 +244,7 @@ final class TrimModel: ObservableObject {
         guard let item = selected, !busy else { return }
         item.turns = ((item.turns + delta) % 4 + 4) % 4
         for i in item.drawings.indices { item.drawings[i].turn(clockwise: delta > 0) }
-        item.past = []
+        item.past = []; lastTune = nil
         applyPreviewRotation(item)
         status = Rotation.label(item.turns) + ". Applies to Save clip, Split, Combine, Compress and frames."
         log?.add("\(item.name): \(Rotation.label(item.turns))")
@@ -771,5 +772,10 @@ final class TrimModel: ObservableObject {
         items.swapAt(i, j)
     }
 
+    /// Shows a loaded video's own file in Finder, or says so when it's gone.
+    func reveal(_ item: TrimItem) {
+        guard FileManager.default.fileExists(atPath: item.url.path) else { status = "\(item.url.lastPathComponent) isn't at \(item.url.deletingLastPathComponent().path) any more."; log?.add(status); return }
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
     func reveal() { if let f = lastOutput { NSWorkspace.shared.activateFileViewerSelecting([f]) } }
 }

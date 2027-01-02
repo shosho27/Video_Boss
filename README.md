@@ -3,7 +3,7 @@
 A Mac app for downloading, trimming and transcribing videos and podcasts. Everything runs on your Mac: no account, no
 cloud service, nothing to install besides the app.
 
-**Version 0.26.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
+**Version 0.27.0** · macOS 14.2 or later · Apple Silicon (M1 or newer)
 
 ## What it does
 
@@ -36,6 +36,7 @@ cloud service, nothing to install besides the app.
 - **Editing keys:** J plays backward, K pauses, L plays forward (press J or L again for 2×, 4×, 8×). I sets the start and
   O the end at the frame on screen. ← and → move one frame, or ten with Shift. Space plays the range and M adds a marker.
   ↑ and ↓ go to the previous and next marker.
+- **Reveal in Finder:** click the folder on a loaded video, or right-click the video, to see its file.
 - **Timeline:** arrows, circles, boxes, text and voiceovers each get their own colored row above the video. Drag a band to move it, or its
   right end to keep a drawing up longer. A freeze is a blue piece in the video row, as wide as it lasts: drag its right edge to change how
   long it holds, or its middle to move it. Zoomed out, a **Freeze** flag marks each one; click it to zoom in. ⌘Z undoes a whole drag.
@@ -45,10 +46,14 @@ cloud service, nothing to install besides the app.
 - **Markers** can have a color and a note. **Find scenes** adds one at every cut; its arrow offers fewer or more.
 - **Chapter list:** the left column shows your markers as chapters with their notes while you work, and highlights the one you're in.
   Click one to jump to it.
+- **Panel:** press **H** to show or hide it. It has the settings of whatever is selected: color, thickness or text size, rotation, when it
+  starts and how long it stays, each with a slider and a number box. Click a color to use it, or change it to any other; the palette is
+  remembered. The lists of markers, drawings, freezes, voiceovers and captions are below. Drag its title to float it anywhere in the window,
+  or to the right edge to dock it beside the video.
 - **Draw** arrows, circles, boxes and text on the video. Each shows while its frame is frozen, then goes away, and is kept in every saved video and
   image. Drag a drawing to move it; ⌘Z undoes and Delete removes.
 - **Freeze** the frame on screen for 1 to 60 seconds, for example while a drawing explains it. Drawing something freezes its frame for 3 seconds
-  by itself; change the length in the list, or change or turn off the default in the **Freeze** menu under **When I draw**. The video is silent during a freeze.
+  by itself; drag its edge or set the length in the panel, or change or turn off the default in the **Freeze** menu under **When I draw**. The video is silent during a freeze.
 - **Voiceover:** **Record voice** plays the video (muted, so it isn't picked up) while you talk, or **Audio file…** adds a
   recording you have. Under a voiceover the video's own sound is lowered, muted or kept. macOS asks for the microphone the first
   time. Recordings are kept in `~/Movies/Video Boss/Voiceovers`.

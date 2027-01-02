@@ -40,8 +40,8 @@ struct MarkerList: View {
                                     if item.info(m).color == c { Label(c.rawValue, systemImage: "checkmark") } else { Text(c.rawValue) }
                                 }
                             }
-                        } label: { Text("●").foregroundStyle(item.info(m).color.color) + Text(" \(item.info(m).color.rawValue)") }
-                            .controlSize(.small).frame(width: 92).help("Marker color")
+                        } label: { Text("●").foregroundStyle(item.info(m).color.color) }
+                            .controlSize(.small).frame(width: 40).help("Marker color: \(item.info(m).color.rawValue)").accessibilityLabel("Marker color, \(item.info(m).color.rawValue)")
                         Button(TimeFormat.string(m)) { model.seek(m) }.buttonStyle(.link).monospacedDigit().help("Jump to this marker")
                         TextField("Add a note", text: Binding(get: { item.info(m).note }, set: { v in item.setInfo(m) { $0.note = v } }))
                             .textFieldStyle(.roundedBorder).controlSize(.small)
@@ -50,6 +50,6 @@ struct MarkerList: View {
                     }.frame(height: row)
                 }
             }.padding(.trailing, 6)
-        }.frame(height: min(Double(item.markers.count), 4.5) * row)
+        }.frame(height: min(Double(item.markers.count), 8.5) * row)
     }
 }

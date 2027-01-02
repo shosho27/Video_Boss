@@ -19,12 +19,14 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
             }
             return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
         }
+        var hex: String { Drawing.hex(color) }
     }
     enum Size: String, Codable, CaseIterable, Identifiable, Sendable {
         case small = "Small", medium = "Medium", large = "Large"
         var id: String { rawValue }
         var line: Double { self == .small ? 0.005 : self == .medium ? 0.009 : 0.016 }   // of the picture's shorter side
         var font: Double { self == .small ? 0.045 : self == .medium ? 0.07 : 0.11 }
+        func points(_ k: Kind) -> Double { (k == .text ? font : line) * Drawing.full }
     }
     var id = UUID()
     var kind: Kind
@@ -35,7 +37,34 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
     var text = ""
     var caption = false              // sits against the top or bottom edge instead of around its middle
 
-    private enum CodingKeys: String, CodingKey { case kind, x1, y1, x2, y2, start, end, color, size, text }
+    // Set in the panel. Without them the named color and size count, as in projects from before 0.27.
+    var hex: String?                 // "#RRGGBB"
+    var custom: Double?              // line thickness or text size, in pixels of a 1080p picture
+    var angle: Double?               // degrees clockwise, around its middle
+
+    private enum CodingKeys: String, CodingKey { case kind, x1, y1, x2, y2, start, end, color, size, text, hex, custom, angle }
+
+    static let full = 1080.0, lines = 1.0...60.0, fonts = 16.0...300.0
+    var points: Double { custom ?? size.points(kind) }
+    var paintHex: String { hex ?? color.hex }
+    var nsColor: NSColor { hex.flatMap(Self.color) ?? color.color }
+    mutating func paint(_ hex: String) { if let named = Ink.allCases.first(where: { $0.hex == hex }) { color = named; self.hex = nil } else { self.hex = hex } }
+    /// As read from a file, which may have been edited by hand.
+    var checked: Drawing {
+        var d = self; let r = kind == .text ? Self.fonts : Self.lines
+        if let c = custom { d.custom = c.isFinite ? min(r.upperBound, max(r.lowerBound, c)) : nil }
+        if let a = angle { d.angle = a.isFinite && abs(a) <= 180 && a != 0 ? a : nil }
+        if let h = hex, Self.color(h) == nil { d.hex = nil }
+        return d
+    }
+    static func color(_ hex: String) -> NSColor? {
+        guard hex.count == 7, hex.hasPrefix("#"), hex.dropFirst().allSatisfy(\.isHexDigit), let v = Int(hex.dropFirst(), radix: 16) else { return nil }
+        return NSColor(srgbRed: Double(v >> 16) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, alpha: 1)
+    }
+    static func hex(_ c: NSColor) -> String {
+        let c = c.usingColorSpace(.sRGB) ?? .red, n = { (v: Double) in Int((min(1, max(0, v)) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", n(c.redComponent), n(c.greenComponent), n(c.blueComponent))
+    }
 
     /// Half a millisecond or so of slack keeps a frame that sits exactly on an edge on the right side of it.
     static let slack = 0.001
@@ -58,11 +87,11 @@ struct Drawing: Codable, Equatable, Identifiable, Sendable {
 
 /// Paints drawings the same way for the preview, saved videos and still frames. Everything here counts down from the top.
 enum DrawingPainter {
-    private static func font(_ d: Drawing, _ size: CGSize) -> NSFont { .boldSystemFont(ofSize: max(6, d.size.font * min(size.width, size.height))) }
+    private static func font(_ d: Drawing, _ size: CGSize) -> NSFont { .boldSystemFont(ofSize: max(6, d.points / Drawing.full * min(size.width, size.height))) }
 
     private static func words(_ d: Drawing, _ size: CGSize) -> (NSAttributedString, CGRect) {
         let f = font(d, size), style = NSMutableParagraphStyle(); style.alignment = .center
-        let s = NSAttributedString(string: d.text.isEmpty ? " " : d.text, attributes: [.font: f, .foregroundColor: d.color.color, .paragraphStyle: style])
+        let s = NSAttributedString(string: d.text.isEmpty ? " " : d.text, attributes: [.font: f, .foregroundColor: d.nsColor, .paragraphStyle: style])
         let pad = CGSize(width: f.pointSize * 0.4, height: f.pointSize * 0.2)
         let fit = s.boundingRect(with: CGSize(width: max(10, size.width * (d.caption ? 0.84 : 0.94) - pad.width * 2), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
         let w = ceil(fit.width) + pad.width * 2, h = ceil(fit.height) + pad.height * 2
@@ -79,15 +108,29 @@ enum DrawingPainter {
         if d.kind == .text { return words(d, size).1 }
         return CGRect(x: min(d.x1, d.x2) * size.width, y: min(d.y1, d.y2) * size.height, width: abs(d.x2 - d.x1) * size.width, height: abs(d.y2 - d.y1) * size.height)
     }
+    /// Turned around a drawing's middle, clockwise as seen.
+    static func turn(_ p: CGPoint, around c: CGPoint, by degrees: Double) -> CGPoint {
+        let a = degrees * .pi / 180, x = p.x - c.x, y = p.y - c.y
+        return CGPoint(x: c.x + x * cos(a) - y * sin(a), y: c.y + x * sin(a) + y * cos(a))
+    }
+    static func middle(_ d: Drawing, _ size: CGSize) -> CGPoint { let f = frame(d, size); return CGPoint(x: f.midX, y: f.midY) }
+    static func turn(_ ctx: CGContext, _ d: Drawing, _ size: CGSize) {
+        guard let a = d.angle else { return }
+        let c = middle(d, size); ctx.translateBy(x: c.x, y: c.y); ctx.rotate(by: a * .pi / 180); ctx.translateBy(x: -c.x, y: -c.y)
+    }
     /// Everything it can touch.
     static func bounds(_ d: Drawing, _ size: CGSize) -> CGRect {
         let line = lineWidth(d, size)
-        return d.kind == .text ? frame(d, size).insetBy(dx: -2, dy: -2) : frame(d, size).insetBy(dx: -line * 3.5, dy: -line * 3.5)
+        let r = d.kind == .text ? frame(d, size).insetBy(dx: -2, dy: -2) : frame(d, size).insetBy(dx: -line * 3.5, dy: -line * 3.5)
+        guard let a = d.angle else { return r }
+        let c = middle(d, size), q = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map { turn($0, around: c, by: a) }
+        let xs = q.map(\.x), ys = q.map(\.y); return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
     }
-    static func lineWidth(_ d: Drawing, _ size: CGSize) -> Double { max(1.5, d.size.line * min(size.width, size.height)) }
+    static func lineWidth(_ d: Drawing, _ size: CGSize) -> Double { max(1.5, d.points / Drawing.full * min(size.width, size.height)) }
 
     static func paint(_ d: Drawing, size: CGSize, in ctx: CGContext) {
         ctx.saveGState(); defer { ctx.restoreGState() }
+        turn(ctx, d, size)
         if d.kind == .text {
             guard !d.text.isEmpty else { return }
             let (s, box) = words(d, size), f = font(d, size).pointSize
@@ -98,7 +141,7 @@ enum DrawingPainter {
             return
         }
         let line = lineWidth(d, size), a = CGPoint(x: d.x1 * size.width, y: d.y1 * size.height), b = CGPoint(x: d.x2 * size.width, y: d.y2 * size.height)
-        ctx.setStrokeColor(d.color.color.cgColor); ctx.setFillColor(d.color.color.cgColor); ctx.setLineWidth(line); ctx.setLineCap(.round); ctx.setLineJoin(.round)
+        ctx.setStrokeColor(d.nsColor.cgColor); ctx.setFillColor(d.nsColor.cgColor); ctx.setLineWidth(line); ctx.setLineCap(.round); ctx.setLineJoin(.round)
         switch d.kind {
         case .circle: ctx.strokeEllipse(in: frame(d, size))
         case .box: ctx.stroke(frame(d, size))

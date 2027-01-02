@@ -12,11 +12,10 @@ struct FreezeMenu: View {
     }
 }
 
-/// Voiceovers and captions: the buttons, and a row for each one and each freeze.
+/// The buttons for voiceovers and captions.
 struct ExtrasPanel: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
-    @FocusState private var typing: UUID?
     private var e: Extras { item.extras }
 
     var body: some View {
@@ -36,26 +35,44 @@ struct ExtrasPanel: View {
                     Button("Remove all captions") { model.change { $0.captions = [] } }.disabled(e.captions.isEmpty)
                 }.fixedSize().disabled(model.recording).help("Captions are part of the picture in saved videos. Speech is turned into text on this Mac")
             }.controlSize(.small).disabled(item.duration == 0 || model.busy)
-            ForEach(e.freezes) { f in
-                row("snowflake", .cyan, selected: model.frozen == f.id, jump: f.at, remove: { model.change { $0.freezes.removeAll { $0.id == f.id } } }) {
-                    TimeBox(value: f.at) { t in model.moveFreeze(f.id, to: t) }.help("The frame that freezes")
-                    Text("freezes for").foregroundStyle(.secondary)
-                    TimeBox(value: f.seconds) { s in model.change { x in if let i = x.freezes.firstIndex(where: { $0.id == f.id }) { x.freezes[i].seconds = min(Freeze.longest, max(0.1, s)) } } }.help("How long it stays")
-                    Spacer(minLength: 0)
+        }
+    }
+}
+
+/// A row for each freeze, voiceover or caption.
+struct ExtrasList: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+    let part: FloatingPanel.Part
+    @FocusState private var typing: UUID?
+    private var e: Extras { item.extras }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if part == .captions { captions }
+            if part == .freezes {
+                ForEach(e.freezes) { f in
+                    row("snowflake", .cyan, selected: model.chosenFreeze?.id == f.id || model.frozen == f.id, jump: f.at, pick: { model.selectedDrawing = nil; model.selectedFreeze = f.id }, remove: { _ = model.removeFreeze(f.id) }) {
+                        TimeBox(value: f.at) { t in model.moveFreeze(f.id, to: t) }.help("The frame that freezes")
+                        Text("for").foregroundStyle(.secondary)
+                        TimeBox(value: f.seconds) { s in model.change { x in if let i = x.freezes.firstIndex(where: { $0.id == f.id }) { x.freezes[i].seconds = min(Freeze.longest, max(0.1, s)) } } }.help("How long it stays")
+                        Spacer(minLength: 0)
+                    }
                 }
             }
-            ForEach(e.voices) { v in
-                row("mic", .purple, selected: false, jump: v.start, remove: { model.change { $0.voices.removeAll { $0.id == v.id } } }) {
-                    TimeBox(value: v.start) { t in var m = item.marks; m.moveVoice(v.id, toPlace: m.place(min(max(0, t), item.duration))); model.change { $0 = m.extras } }.help("When it starts")
-                    Text("\(v.url.lastPathComponent) · \(TimeFormat.string(v.length))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(v.path)
-                    Spacer(minLength: 0)
+            if part == .voices {
+                ForEach(e.voices) { v in
+                    row("mic", .purple, selected: false, jump: v.start, remove: { model.change { $0.voices.removeAll { $0.id == v.id } } }) {
+                        TimeBox(value: v.start) { t in var m = item.marks; m.moveVoice(v.id, toPlace: m.place(min(max(0, t), item.duration))); model.change { $0 = m.extras } }.help("When it starts")
+                        Text("\(v.url.lastPathComponent) · \(TimeFormat.string(v.length))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(v.path)
+                        Spacer(minLength: 0)
+                    }
+                }
+                if !e.voices.isEmpty {
+                    Menu(e.sound.label) { ForEach(Voice.Sound.allCases) { s in Button(s.label) { model.change { $0.sound = s } } } }.controlSize(.small).fixedSize().padding(.leading, 4)
+                        .help("What happens to the video's own sound while a voiceover plays")
                 }
             }
-            if !e.voices.isEmpty {
-                Menu(e.sound.label) { ForEach(Voice.Sound.allCases) { s in Button(s.label) { model.change { $0.sound = s } } } }.controlSize(.small).fixedSize().padding(.leading, 4)
-                    .help("What happens to the video's own sound while a voiceover plays")
-            }
-            if !e.captions.isEmpty { captions }
         }
     }
 
@@ -75,19 +92,19 @@ struct ExtrasPanel: View {
                             Text("–")
                             TimeBox(value: c.end) { t in edit(c.id) { $0.end = max(min(item.duration, t), $0.start + 0.1) } }
                             TextField("Caption", text: Binding(get: { item.extras.captions.first { $0.id == c.id }?.text ?? "" }, set: { v in
-                                if let i = item.extras.captions.firstIndex(where: { $0.id == c.id }) { item.extras.captions[i].text = v }
+                                model.tune("caption \(c.id)") { m in if let i = m.extras.captions.firstIndex(where: { $0.id == c.id }) { m.extras.captions[i].text = v } }
                             })).textFieldStyle(.roundedBorder).controlSize(.small).focused($typing, equals: c.id).onSubmit { NSApp.keyWindow?.makeFirstResponder(nil) }
                         }.background(NowShowing(clock: model.clock, from: c.start, to: c.end))
                     }
                 }.padding(.trailing, 6)
-            }.frame(height: min(Double(e.captions.count), 4.5) * 26)
+            }.frame(height: min(Double(e.captions.count), 8.5) * 26)
         }
     }
     private func edit(_ id: UUID, _ change: (inout Caption) -> Void) { model.change { x in if let i = x.captions.firstIndex(where: { $0.id == id }) { change(&x.captions[i]) } } }
 
-    private func row<C: View>(_ symbol: String, _ color: Color, selected: Bool, jump: Double, remove: @escaping () -> Void, @ViewBuilder _ content: () -> C) -> some View {
+    private func row<C: View>(_ symbol: String, _ color: Color, selected: Bool, jump: Double, pick: @escaping () -> Void = {}, remove: @escaping () -> Void, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 6) {
-            Button { model.seek(jump) } label: { Image(systemName: symbol).foregroundStyle(color).frame(width: 18) }.buttonStyle(.borderless).help("Jump here")
+            Button { model.seek(jump); pick() } label: { Image(systemName: symbol).foregroundStyle(color).frame(width: 18) }.buttonStyle(.borderless).help("Jump here")
             content()
             Button(action: remove) { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Remove")
         }.frame(height: 26).padding(.leading, 4).background(selected ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))

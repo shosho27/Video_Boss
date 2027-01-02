@@ -11,11 +11,14 @@ extension TrimModel {
         guard let item = selected else { return }
         remember(item.marks)
     }
-    func remember(_ m: Marks) {
-        guard let item = selected else { return }
+    /// Every edit that ⌘Z can take back goes through here, so a slide or typing that came before it isn't carried on.
+    func remember(_ m: Marks, in other: TrimItem? = nil) {
+        lastTune = nil
+        guard let item = other ?? selected else { return }
         item.past.append((m.drawings, m.extras)); if item.past.count > 100 { item.past.removeFirst() }
     }
     func undoDrawing() -> Bool {
+        lastTune = nil
         guard let item = selected, let last = item.past.popLast() else { return false }
         item.drawings = last.drawings; item.extras = last.extras; status = "Undid the last change"; return true
     }
@@ -103,7 +106,18 @@ struct DrawingCanvas: NSViewRepresentable {
         }
         private func visible() -> [Drawing] { item?.drawings.filter { $0.shows(at: model?.playhead ?? 0) } ?? [] }
         private var chosen: Drawing? { visible().first { $0.id == model?.selectedDrawing } }
-        private func handles(_ d: Drawing) -> [CGPoint] { d.kind == .text ? [] : [CGPoint(x: d.x1, y: d.y1), CGPoint(x: d.x2, y: d.y2)] }
+        private func handles(_ d: Drawing) -> [CGPoint] {
+            let s = picture.size, c = DrawingPainter.middle(d, s)
+            return d.kind == .text ? [] : [(d.x1, d.y1), (d.x2, d.y2)].map { let p = DrawingPainter.turn(CGPoint(x: $0.0 * s.width, y: $0.1 * s.height), around: c, by: d.angle ?? 0); return CGPoint(x: p.x / s.width, y: p.y / s.height) }
+        }
+        /// Puts one end of a turned drawing under the mouse while the other stays where it is.
+        private func reshape(_ d: inout Drawing, second: Bool, to p: CGPoint) {
+            guard let a = d.angle else { if second { d.x2 = p.x; d.y2 = p.y } else { d.x1 = p.x; d.y1 = p.y }; return }
+            let s = picture.size, h = handles(d), moved = CGPoint(x: p.x * s.width, y: p.y * s.height), fixed = CGPoint(x: h[second ? 0 : 1].x * s.width, y: h[second ? 0 : 1].y * s.height)
+            let c = CGPoint(x: (moved.x + fixed.x) / 2, y: (moved.y + fixed.y) / 2), m = DrawingPainter.turn(moved, around: c, by: -a), f = DrawingPainter.turn(fixed, around: c, by: -a)
+            let share = { (q: CGPoint) -> (Double, Double) in (Double(min(1, max(0, q.x / s.width))), Double(min(1, max(0, q.y / s.height)))) }, (one, two) = second ? (f, m) : (m, f)
+            (d.x1, d.y1) = share(one); (d.x2, d.y2) = share(two)
+        }
 
         override func draw(_ dirty: NSRect) {
             guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -112,7 +126,7 @@ struct DrawingCanvas: NSViewRepresentable {
             for d in (item?.extras.captionDrawings(at: model?.playhead ?? 0) ?? []) + visible() + (draft.map { [$0] } ?? []) { DrawingPainter.paint(d, size: r.size, in: ctx) }
             guard let d = chosen, model?.isPlaying == false else { return }
             ctx.setStrokeColor(NSColor.white.cgColor); ctx.setLineWidth(1); ctx.setLineDash(phase: 0, lengths: [4, 3])
-            ctx.stroke(DrawingPainter.frame(d, r.size).insetBy(dx: -4, dy: -4)); ctx.setLineDash(phase: 0, lengths: [])
+            ctx.saveGState(); DrawingPainter.turn(ctx, d, r.size); ctx.stroke(DrawingPainter.frame(d, r.size).insetBy(dx: -4, dy: -4)); ctx.restoreGState(); ctx.setLineDash(phase: 0, lengths: [])
             for h in handles(d) {
                 let box = CGRect(x: h.x * r.width - 5, y: h.y * r.height - 5, width: 10, height: 10)
                 ctx.setFillColor(NSColor.white.cgColor); ctx.fillEllipse(in: box); ctx.setStrokeColor(NSColor.black.cgColor); ctx.strokeEllipse(in: box)
@@ -121,7 +135,7 @@ struct DrawingCanvas: NSViewRepresentable {
         override func resetCursorRects() { if model?.drawingTool != nil { addCursorRect(picture, cursor: .crosshair) } }
 
         private func hits(_ d: Drawing, _ p: CGPoint) -> Bool {
-            let s = picture.size, q = CGPoint(x: p.x * s.width, y: p.y * s.height)
+            let s = picture.size, q = DrawingPainter.turn(CGPoint(x: p.x * s.width, y: p.y * s.height), around: DrawingPainter.middle(d, s), by: -(d.angle ?? 0))
             guard d.kind == .arrow else { return DrawingPainter.frame(d, s).insetBy(dx: -6, dy: -6).contains(q) }
             let a = CGPoint(x: d.x1 * s.width, y: d.y1 * s.height), b = CGPoint(x: d.x2 * s.width, y: d.y2 * s.height), l = max(0.01, pow(b.x - a.x, 2) + pow(b.y - a.y, 2))
             let k = min(1, max(0, ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / l))
@@ -141,11 +155,12 @@ struct DrawingCanvas: NSViewRepresentable {
             }
             guard let tool = model.drawingTool else {
                 model.selectedDrawing = visible().last { hits($0, p) }?.id
-                if model.selectedDrawing != nil { grab = .move }
+                if model.selectedDrawing != nil { grab = .move } else { model.selectedFreeze = nil }
                 return
             }
             let (start, end) = model.drawingTimes(item)
-            let new = Drawing(kind: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, start: start, end: end, color: model.drawingInk, size: model.drawingSize, text: tool == .text ? "Text" : "")
+            var new = Drawing(kind: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, start: start, end: end, text: tool == .text ? "Text" : "")
+            new.paint(model.pen.hex); new.custom = tool == .text ? model.pen.text : model.pen.line
             if tool == .text { add(new); model.drawingTool = nil; model.typeInto = new.id } else { draft = new; grab = .new }
         }
         override func mouseDragged(with event: NSEvent) {
@@ -154,8 +169,8 @@ struct DrawingCanvas: NSViewRepresentable {
             if grab == .new { draft?.x2 = p.x; draft?.y2 = p.y; needsDisplay = true; return }
             guard let i = item.drawings.firstIndex(where: { $0.id == model?.selectedDrawing }) else { return }
             switch grab {
-            case .first: item.drawings[i].x1 = p.x; item.drawings[i].y1 = p.y
-            case .second: item.drawings[i].x2 = p.x; item.drawings[i].y2 = p.y
+            case .first: reshape(&item.drawings[i], second: false, to: p)
+            case .second: reshape(&item.drawings[i], second: true, to: p)
             default: item.drawings[i].move(p.x - at.x, p.y - at.y); at = p
             }
         }
@@ -164,7 +179,7 @@ struct DrawingCanvas: NSViewRepresentable {
             guard let item else { return }
             if let d = draft {   // a click without a drag draws nothing
                 if hypot((d.x2 - d.x1) * picture.width, (d.y2 - d.y1) * picture.height) > 6 { add(d) }
-            } else if grab != nil, item.drawings != before { item.past.append((before, item.extras)) }
+            } else if grab != nil, item.drawings != before { model?.remember(Marks(drawings: before, extras: item.extras, duration: item.duration), in: item) }
         }
         private func add(_ d: Drawing) {
             model?.addDrawing(d)
@@ -172,7 +187,7 @@ struct DrawingCanvas: NSViewRepresentable {
     }
 }
 
-/// The tools that draw on the video, with their color and size.
+/// The tools that draw on the video.
 struct DrawingTools: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
@@ -184,10 +199,6 @@ struct DrawingTools: View {
                     .tint(model.drawingTool == k ? .accentColor : nil).modifier(Picked(on: model.drawingTool == k))
                     .help(k == .text ? "Text: click the video to place text" : "\(k.rawValue): drag on the video to draw. Click again to stop drawing")
             }
-            Menu { ForEach(Drawing.Ink.allCases) { c in Button(c.rawValue) { model.drawingInk = c; if let id = model.selectedDrawing { model.changeDrawing(id) { $0.color = c } } } } }
-                label: { Text("●").foregroundStyle(Color(nsColor: model.drawingInk.color)) + Text(" \(model.drawingInk.rawValue)") }.fixedSize().help("Color, also for the selected drawing")
-            Menu(model.drawingSize.rawValue) { ForEach(Drawing.Size.allCases) { s in Button(s.rawValue) { model.drawingSize = s; if let id = model.selectedDrawing { model.changeDrawing(id) { $0.size = s } } } } }
-                .fixedSize().help("Line thickness and text size, also for the selected drawing")
         }.disabled(model.busy)
     }
 
@@ -197,45 +208,27 @@ struct DrawingTools: View {
     }
 }
 
-/// A row for each drawing with its times and words.
-struct DrawingPanel: View {
+/// A row for each drawing. Its settings are above the list once it's selected.
+struct DrawingList: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
-    @FocusState private var typing: UUID?
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !item.drawings.isEmpty {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) { ForEach(item.drawings) { row($0) } }.padding(.trailing, 6)
-                }.frame(height: min(Double(item.drawings.count), 4.5) * 26)
-            }
-        }
-        .onChange(of: model.typeInto) { _, id in if let id { DispatchQueue.main.async { typing = id; model.typeInto = nil } } }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { ForEach(item.drawings) { row($0) } }
+        }.frame(height: min(Double(item.drawings.count), 8.5) * 26)
     }
-
     private func row(_ d: Drawing) -> some View {
         HStack(spacing: 6) {
-            Button { model.selectedDrawing = d.id; model.seek(d.start) } label: { Image(systemName: d.kind.symbol).foregroundStyle(Color(nsColor: d.color.color)).frame(width: 18) }
-                .buttonStyle(.borderless).help("Jump to this \(d.kind.rawValue.lowercased()) and select it")
-            TimeBox(value: d.start) { t in
-                model.changeDrawing(d.id) { if $0.isHeld { $0.start = min(max(0, t), item.duration - 0.05); $0.end = $0.start + Drawing.held } else { $0.start = min(max(0, t), $0.end - 0.1) } }
-            }.help("When it appears")
-            if d.isHeld {
-                Menu("while frozen") { Button("Keep it 3 seconds longer") { model.changeDrawing(d.id) { $0.end = min(item.duration, $0.start + Drawing.lasting) } } }
-                    .controlSize(.small).fixedSize().help("It goes away when the freeze ends. Drag the freeze's edge on the timeline to change its length")
-            } else {
-                Text("–")
-                TimeBox(value: d.end) { t in model.changeDrawing(d.id) { $0.end = max(min(item.duration, t), $0.start + 0.1) } }.help("When it goes away")
-            }
-            if d.kind == .text {
-                TextField("Words to show", text: Binding(get: { item.drawings.first { $0.id == d.id }?.text ?? "" }, set: { v in
-                    if let i = item.drawings.firstIndex(where: { $0.id == d.id }) { item.drawings[i].text = v }
-                })).textFieldStyle(.roundedBorder).controlSize(.small).focused($typing, equals: d.id)
-                    .onSubmit { NSApp.keyWindow?.makeFirstResponder(nil) }
-            } else { Text(d.kind.rawValue).foregroundStyle(.secondary); Spacer(minLength: 0) }
+            Button { model.selectedDrawing = d.id; model.seek(d.start) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: d.kind.symbol).foregroundStyle(Color(nsColor: d.nsColor)).frame(width: 18)
+                    Text(TimeFormat.string(d.start)).monospacedDigit().foregroundStyle(.secondary)
+                    Text(d.kind == .text ? d.text : d.kind.rawValue).lineLimit(1)
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Jump to this \(d.kind.rawValue.lowercased()) and select it")
             Button { _ = model.removeDrawing(d.id) } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Remove this drawing")
-        }.frame(height: 26).padding(.leading, 4)
+        }.frame(height: 26).padding(.horizontal, 4)
             .background(model.selectedDrawing == d.id ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
     }
 }

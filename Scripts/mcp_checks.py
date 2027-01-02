@@ -143,6 +143,8 @@ def jobs():
     def still(path, t):   # one frame as raw gray pixels
         path = Path(path); images = path.is_dir(); src = sorted(path.iterdir())[int(t)] if images else path
         return subprocess.run([str(FFMPEG), "-v", "error"] + ([] if images else ["-ss", str(t)]) + ["-i", str(src), "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    turned = [dict(draw[0], color="#FFFFFF", size_pixels=40, rotation=45)]; both.append(("export, turned and thicker,", both[-1][1], c.ok("export", segments=[{"path": scenes, "drawings": turned}])["job_id"]))
+    still5 = {"path": scenes, "freezes": [{"at": 1, "seconds": 2}]}; both.append(("a freeze it starts just after,", c.ok("export", segments=[still5])["job_id"], c.ok("export", segments=[dict(still5, drawings=[dict(draw[0], start=1.01, end=1.5)])])["job_id"]))
     for tool, without, drawn in both:
         p, q = c.wait(without)["outputs"][0], c.wait(drawn)["outputs"][0]; diff = [sum(abs(m - n) > 60 for m, n in zip(still(p, t), still(q, t))) for t in (0, 2)]
         check("drawings show in " + tool + " only at their time", diff[0] < 20 and diff[1] > 400, diff)
@@ -195,8 +197,10 @@ def guards():
     for bad in ([{"time": 99}], [{"time": 1, "color": "Plaid"}], [{"note": "no time"}], "x"): c.refused("set_markers", index=1, markers=bad, queue_revision=m["queue_revision"])
     box = {"kind": "Box", "x1": 0.1, "y1": 0.2, "x2": 0.5, "y2": 0.6, "start": 3, "end": 4, "color": "Cyan", "size": "Large"}; words = {"kind": "Text", "x1": 0.5, "y1": 0.5, "start": 3, "end": 4, "text": "Help side"}
     m = c.ok("set_drawings", index=1, drawings=[box, words]); check("drawings shown as sent", c.ok("status")["clips"][0]["drawings"] == [box, dict(words, color="Red", size="Medium")], m)
+    fine = [dict(box, color="#1A2B3C", size_pixels=22.5, rotation=-30), dict(words, color="Red", size="Medium", size_pixels=120, rotation=15)]
+    m = c.ok("set_drawings", index=1, drawings=fine, queue_revision=m["queue_revision"]); check("any color, exact sizes and rotation shown as sent", c.ok("status")["clips"][0]["drawings"] == fine, m)
     check("another agent can't replace drawings unread", "nothing was changed" in d.refused("set_drawings", index=1, drawings=[]))
-    for bad in ([dict(box, x1=2)], [dict(box, end=99)], [dict(box, end=1)], [dict(box, kind="Star")], [dict(box, color="Plaid")], [dict(words, text="")], [{"kind": "Arrow", "x1": 0, "y1": 0, "start": 0, "end": 1}], "x"):
+    for bad in ([dict(box, x1=2)], [dict(box, end=99)], [dict(box, end=1)], [dict(box, kind="Star")], [dict(box, color="Plaid")], [dict(box, color="#12345")], [dict(box, size_pixels=61)], [dict(words, size_pixels=5)], [dict(box, rotation=181)], [dict(box, rotation="left")], [dict(words, text="")], [{"kind": "Arrow", "x1": 0, "y1": 0, "start": 0, "end": 1}], "x"):
         c.refused("set_drawings", index=1, drawings=bad, queue_revision=m["queue_revision"])
     c.refused("export", segments=[{"path": a, "drawings": [dict(box, kind="Star")]}])
     rev = lambda: c.ok("status")["queue_revision"]

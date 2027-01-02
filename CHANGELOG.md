@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.27.0 - 2027-01-02 (not released)
+Step 2 of `TIMELINE_PLAN.md`.
+- New panel for settings and lists. H shows and hides it. It starts docked at the right edge; drag its title to float it inside the window, and it remembers its place. A window under 940 points wide has no room to dock it, so there it floats.
+- Drawings: any color, exact thickness or text size, and rotation, with a slider and a number box for each. Kept in saved videos, images and projects. One ⌘Z undoes a whole slide.
+- A palette of colors that can be changed, added to and removed from. It belongs to the app, not to a project. Changing a color changes the selected drawing, not others already drawn with it.
+- Times in the panel: when a drawing starts, how long its frame freezes, and how long it stays after that.
+- The lists of markers, drawings, freezes, voiceovers and captions moved from under the timeline into the panel, which leaves the video more room. Color and size moved there from the toolbar.
+- Clicking a freeze selects it: its length shows in the panel, and Delete removes it.
+- Reveal in Finder for each loaded video: the folder button on its row, or right-click it.
+- MCP: drawings take any color as #RRGGBB, `size_pixels` and `rotation`.
+- Fixed, found in review: typing words didn't get its own undo step, for drawings and captions, so ⌘Z could take back an earlier edit with it. Undo no longer runs two rotations together with a drag between them.
+- Fixed, found in review: a drawing that starts within 0.02 seconds of a freeze now starts on its frame. Before, one that stays longer than the freeze showed on the timeline during it but not in the video. Also fixed in saved projects and through the MCP.
+- Projects with the new settings open in older versions, which ignore them.
+- Tested with the new `Scripts/ui_checks.sh panel` and every other suite. Not tested: dragging a slider with a real mouse, the Mac's color window by hand, real game footage. Not yet seen by Shane.
+
 ## 0.26.0 - 2027-01-02 (not released)
 Step 1 of `TIMELINE_PLAN.md`, agreed with Shane.
 - New timeline: a colored row with an icon for each kind of drawing and for voiceovers. Drawings that show together get a line each. Bands can be dragged, and a drawing's right end stretched past its freeze. Dropped near a freeze, a drawing snaps onto it.

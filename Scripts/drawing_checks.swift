@@ -79,7 +79,7 @@ import AVFoundation
         await key(6, "z", .command); check("one undo takes the arrow and its freeze", item.drawings.isEmpty && holds().isEmpty); t.drawingTool = .arrow; await wait(0.1); await drag((0.2, 0.2), (0.5, 0.6))
         t.change { $0.freezes[0].seconds = 5 }
         t.drawingTool = .circle; await mouse(.leftMouseDown, 0.8, 0.8); await mouse(.leftMouseUp, 0.8, 0.8); check("a click alone draws nothing", item.drawings.count == 1)
-        t.drawingInk = .blue; await drag((0.6, 0.1), (0.8, 0.4)); check("circle", item.drawings.count == 2 && item.drawings[1].kind == .circle && item.drawings[1].color == .blue)
+        t.pen.hex = Drawing.Ink.blue.hex; await drag((0.6, 0.1), (0.8, 0.4)); check("circle", item.drawings.count == 2 && item.drawings[1].kind == .circle && item.drawings[1].color == .blue)
         check("a second drawing keeps the length that was set", holds() == [[2, 5]], holds())
         t.drawingTool = nil; await drag((0.7, 0.25), (0.75, 0.35)); check("dragging one moves it", near(item.drawings[1].x1, 0.65) && near(item.drawings[1].y2, 0.5), item.drawings[1])
         await drag((0.85, 0.5), (0.95, 0.6)); check("its corner reshapes it", near(item.drawings[1].x2, 0.95) && near(item.drawings[1].x1, 0.65), item.drawings[1])
@@ -87,7 +87,7 @@ import AVFoundation
         t.drawingTool = .text; await mouse(.leftMouseDown, 0.3, 0.85); await mouse(.leftMouseUp, 0.3, 0.85); await wait(0.4)
         check("clicking places text, ready to type", item.drawings.last?.kind == .text && t.drawingTool == nil && w.firstResponder is NSText, w.firstResponder as Any)
         for c in "jm" { await key(0, String(c)) }; await wait(0.2); check("typing goes into the words, not the editing keys", item.drawings.last?.text == "jm" || item.drawings.last?.text == "Textjm", item.drawings.last?.text ?? "")
-        check("no marker was added by typing", item.markers.isEmpty); w.makeFirstResponder(nil)
+        check("no marker was added by typing", item.markers.isEmpty); w.makeFirstResponder(nil); UserDefaults.standard.set(false, forKey: "panelShown"); await wait(0.2)   // it opened for the words
         item.drawings[2].text = "Help side\nrotates 🏀"; await wait(0.3)
         let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 
@@ -114,6 +114,7 @@ import AVFoundation
         @MainActor func idle() async { while t.busy { await wait(0.05) } }
         var d = [Drawing(kind: .arrow, x1: 0.1, y1: 0.1, x2: 0.45, y2: 0.55, start: 2, end: 4, color: .red, size: .large), Drawing(kind: .box, x1: 0.55, y1: 0.08, x2: 0.9, y2: 0.4, start: 2, end: 4, color: .yellow, size: .medium),
                  Drawing(kind: .circle, x1: 0.08, y1: 0.6, x2: 0.3, y2: 0.9, start: 2, end: 4, color: .green, size: .small), Drawing(kind: .text, x1: 0.68, y1: 0.55, x2: 0.68, y2: 0.55, start: 2, end: 4, color: .white, size: .medium, text: "Help side")]
+        d[0].hex = "#C81E96"; d[0].custom = 22; d[0].angle = -12; d[1].angle = 25; d[2].angle = 60; d[2].custom = 9; d[3].custom = 90; d[3].angle = -20   // set in the panel
         item.drawings = d; item.start = 1; item.end = 6; let times = [0.9, 1.1, 2.5, 2.9, 3.1]
         t.saveClip(); await idle(); await video("Save clip", t.lastOutput!, d, times, offset: 1)
         let fps = try! await AVURLAsset(url: t.lastOutput!).loadTracks(withMediaType: .video)[0].load(.nominalFrameRate); check("keeps its frame rate", abs(fps - 29.97) < 0.02, fps)

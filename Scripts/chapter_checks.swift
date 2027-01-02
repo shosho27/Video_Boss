@@ -31,9 +31,9 @@ import AppKit
         let with = await facts(t.lastOutput!); check("picture and sound are unchanged", with.0 == plain.0 && abs(with.1 - plain.1) < 0.05 && with.2 == plain.2, "\(plain) \(with)")
         t.compress(); await idle(); got = await read(t.lastOutput!); check("Compress MP4", got == want, got)
         item.turns = 1; t.saveClip(); await idle(); got = await read(t.lastOutput!); check("a rotated clip", got == want, got); item.turns = 0
-        item.start = 0; item.end = item.duration; item.turns = 1; let began = Date()
-        for _ in 0..<8 { t.saveClip(); while t.busy && Date().timeIntervalSince(began) < 25 { try? await Task.sleep(nanoseconds: 50_000_000) } }
-        check("a whole rotated video never stalls, 8 times", !t.busy, t.status); item.turns = 0
+        item.start = 0; item.end = item.duration; item.turns = 1; var stuck = false; setvbuf(stdout, nil, _IONBF, 0)
+        for _ in 0..<8 where !stuck { let began = Date(); t.saveClip(); while t.busy && Date().timeIntervalSince(began) < 25 { try? await Task.sleep(nanoseconds: 50_000_000) }; stuck = t.busy }   // a stalled one never ends; on a busy Mac one can take 9 seconds
+        check("a whole rotated video never stalls, 8 times", !stuck, t.status); if stuck { print("1 FAILED"); exit(1) }; item.turns = 0
         try! await t.replaceTimeline([Segment(url: file, start: 2, end: 6, markers: item.savedMarkers), Segment(url: file, start: 0, end: 3)])
         t.combine(); await idle(); got = await read(t.lastOutput!); check("Combine", got == ["0.0 t", "2.0 Fast break = \"and 1\" 🏀", "4.0 t"], got)
         let folder = try! FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path).filter { $0.hasPrefix(".VideoBoss") }; check("no working files left behind", folder.isEmpty, folder)

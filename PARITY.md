@@ -33,3 +33,4 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Mac 0.23.0, not on Android: chapter list with notes, recent projects. (The ↑ ↓ marker keys need a keyboard.)
 - [ ] Mac 0.24.0, not on Android: timeline zoom.
 - [ ] Mac 0.26.0, not on Android: timeline rows for drawings and voiceovers, freezes as draggable pieces, freeze flags.
+- [ ] Mac 0.27.0, not on Android: panel with any color, exact sizes and rotation for drawings.

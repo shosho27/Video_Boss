@@ -240,8 +240,20 @@ final class AgentJobs: ObservableObject {
             let kind: Drawing.Kind = try pick("kind", nil), x1 = try place("x1"), y1 = try place("y1"), words = d["text"] as? String ?? ""
             guard let start = d["start"] as? Double, let end = d["end"] as? Double, start.isFinite, end.isFinite, start >= 0, end > start else { throw VBError(message: "A drawing needs start and end times in seconds, end after start.") }
             guard kind != .text || !words.isEmpty, words.count <= 500 else { throw VBError(message: "A Text drawing needs text of up to 500 characters.") }
-            return Drawing(kind: kind, x1: x1, y1: y1, x2: kind == .text ? x1 : try place("x2"), y2: kind == .text ? y1 : try place("y2"), start: start, end: end,
-                           color: try pick("color", .red), size: try pick("size", .medium), text: kind == .text ? words : "")
+            func amount(_ key: String, _ r: ClosedRange<Double>) throws -> Double? {
+                guard let given = d[key] else { return nil }
+                guard let v = given as? Double, v.isFinite, r.contains(v) else { throw VBError(message: "A \(kind.rawValue) drawing's \(key) must be a number from \(Int(r.lowerBound)) to \(Int(r.upperBound)).") }
+                return v
+            }
+            var out = Drawing(kind: kind, x1: x1, y1: y1, x2: kind == .text ? x1 : try place("x2"), y2: kind == .text ? y1 : try place("y2"), start: start, end: end,
+                           size: try pick("size", .medium), text: kind == .text ? words : "")
+            if let hex = d["color"] as? String, let c = Drawing.color(hex) { out.paint(Drawing.hex(c)) } else if d["color"] != nil {
+                guard let ink = (d["color"] as? String).flatMap(Drawing.Ink.init) else { throw VBError(message: "A drawing's color must be one of \(Drawing.Ink.allCases.map(\.rawValue).joined(separator: ", ")), or like #1A2B3C.") }
+                out.color = ink
+            }
+            out.custom = try amount("size_pixels", kind == .text ? Drawing.fonts : Drawing.lines)
+            out.angle = try amount("rotation", -180...180).flatMap { $0 == 0 ? nil : $0 }
+            return out
         }
     }
     static func extras(_ piece: [String: Any]) async throws -> Extras {
@@ -292,7 +304,8 @@ final class AgentJobs: ObservableObject {
             guard let end, start.isFinite, end.isFinite, start >= 0, end - start >= TrimModel.minLength else { throw VBError(message: "Invalid segment range.") }
             let turns = piece["turns"] as? Int ?? 0
             guard (0...3).contains(turns) else { throw VBError(message: "Turns must be between 0 and 3.") }
-            result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"]), drawings: try drawings(piece["drawings"]), extras: try await extras(piece)))
+            let extra = try await extras(piece)
+            result.append(Segment(url: url, start: start, end: end, turns: turns, markers: try markers(piece["markers"]), drawings: Marks.snapped(try drawings(piece["drawings"]), to: extra.freezes), extras: extra))
         }
         return result
     }
