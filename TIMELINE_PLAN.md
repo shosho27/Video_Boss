@@ -32,7 +32,7 @@ another editor he uses; the design here is Video Boss's own.
 - After a second cut, the piece between the two cuts is selected by itself, so ⌘K, ⌘K, Delete takes it out and closes the gap.
 - ⌘K cuts at the playhead, and C picks the Razor, as in Adobe Premiere.
 - Rule from Shane: wherever Premiere has a shortcut for something, use the same one. Exception for now: in Premiere plain Delete leaves the gap and Shift-Delete closes it; Shane asked for Delete to close it and Option-Delete to leave it.
-- A gap plays black and silent (Claude's choice, Shane hasn't confirmed it).
+- A gap plays black and silent (confirmed by Shane on 2027-01-02).
 - What sits on a removed piece (drawings, freezes, markers, captions) goes out of sight with it and comes back with undo. What follows moves up. A voiceover that starts on it starts at the cut.
 
 Steps 2 to 4 must work in saved videos, projects and the MCP too.
