@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.31.0 - 2027-01-02 (not released)
+## 0.31.0 - 2027-01-02
 One Export box with presets instead of Compress MP4, asked for by Shane.
 - Presets: Small 480p, Good 720p, Sharp 1080p; HQ 720p, HQ 1080p, 4K HEVC; Upload 720p, 1080p and 4K for YouTube and Vimeo; Under 10 MB, Under 25 MB or your own size; ProRes 422, LT and Proxy for Premiere. The last one used is remembered.
 - The line under the menu shows the resolution, frame rate, format and about how big the file gets. Customize has the longest side, frame rate, quality, passes and sound.
@@ -13,14 +13,14 @@ One Export box with presets instead of Compress MP4, asked for by Shane.
 - HandBrake's presets were the example; the settings and code are our own.
 - New `Scripts/ui_checks.sh export` saves with every preset and reads the files back. All 22 check suites pass; two that time playback missed once while the Mac was busy encoding 4K, and passed every time without it. Not tested: a whole two-hour game, importing the ProRes files in Premiere, and real uploads. Shane confirmed the Export box on 2027-01-02 ("Looks good").
 
-## 0.30.1 - 2027-01-02 (not released)
+## 0.30.1 - 2027-01-02 (released with 0.31.0)
 Two things Shane ran into on the timeline.
 - Playing with J and L stops on freezes at every speed, forward and backward. Before, only normal speed did. The freeze goes by as fast as the rest: 3 seconds take 1.5 at 2×.
 - During a freeze, L goes faster, J turns around and K stops. Jumping to a place before a freeze while playing now stops on it too.
 - A freeze's blue label above the video is exactly as wide as the freeze, like its arrow or text. It used to be as wide as its words. All of them get narrower together when zooming out, and stay easy to click.
 - Tested with all 21 check suites, `Scripts/ui_checks.sh shuttle` being new. Not yet seen by Shane.
 
-## 0.30.0 - 2027-01-02 (not released)
+## 0.30.0 - 2027-01-02 (released with 0.31.0)
 Projects whose video has moved, reported by Shane.
 - Opening a project whose video can't be found asks where it is and says which edits are waiting. Show it the video, whatever its name is now, and every edit goes back on it. Others missing from the same folder are found along with it.
 - Not now keeps the project open with its edits. The video's place then has a **Find Video…** button, which is also in the video's right-click menu.
@@ -34,7 +34,7 @@ Projects whose video has moved, reported by Shane.
 - MCP: find_video does the same for a clip whose error in status says the video is missing.
 - Tested with all 20 check suites; the new `Scripts/ui_checks.sh close` runs the real app window. Shane confirmed on 2027-01-02 that his real project, moved to another drive, came back with all its edits. Not yet tried by hand: the dialogs that ask where a video is, and the save question when closing the window.
 
-## 0.29.0 - 2027-01-02 (not released)
+## 0.29.0 - 2027-01-02 (released with 0.31.0)
 Step 4 of `TIMELINE_PLAN.md`: the razor.
 - ⌘K cuts at the frame on screen, and the Razor tool (C) cuts where you click the timeline. After a second cut, the piece between the two is selected. Click any other piece to select it. V or Esc puts the Razor away, as in Premiere.
 - Delete takes the selected piece out and closes the gap. Option-Delete leaves a gap, which plays black and silent; Delete on a gap closes it. The panel has the same as buttons. The last piece can't be removed.
@@ -47,7 +47,7 @@ Step 4 of `TIMELINE_PLAN.md`: the razor.
 - MCP: `removed` and `cuts` on every job that makes a file, a set_cuts tool, and both in status.
 - Tested with all 19 check suites. The new `Scripts/ui_checks.sh razor` reads saved files frame by frame. Not tested: real game footage. Not yet seen by Shane.
 
-## 0.28.0 - 2027-01-02 (not released)
+## 0.28.0 - 2027-01-02 (released with 0.31.0)
 Step 3 of `TIMELINE_PLAN.md`, and typing on the video.
 - Drawings animate in and out. Draw on and Draw off are the default, half a second each: arrows, circles and boxes stroke by stroke, text from the left. Also Fade, Slide (four sides), and Overshoot and Bounce for coming in. Draw, Fade and Slide ease in and out, in or out.
 - Set in the panel, separately for in and out, for one drawing, every drawing or new ones. The last choice is remembered. One switch turns animation off for a whole video.
@@ -61,7 +61,7 @@ Step 3 of `TIMELINE_PLAN.md`, and typing on the video.
 - With two freezes less than 0.04 seconds apart, a drawing always belongs to the nearest one: when it is added, moved, removed, or opened from a project.
 - Tested with all 18 check suites, `Scripts/ui_checks.sh animation` among them. Not tested: real game footage. Not yet seen by Shane.
 
-## 0.27.0 - 2027-01-02 (not released)
+## 0.27.0 - 2027-01-02 (released with 0.31.0)
 Step 2 of `TIMELINE_PLAN.md`.
 - New panel for settings and lists. H shows and hides it. It starts docked at the right edge; drag its title to float it inside the window, and it remembers its place. A window under 940 points wide has no room to dock it, so there it floats.
 - Drawings: any color, exact thickness or text size, and rotation, with a slider and a number box for each. Kept in saved videos, images and projects. One ⌘Z undoes a whole slide.
@@ -76,7 +76,7 @@ Step 2 of `TIMELINE_PLAN.md`.
 - Projects with the new settings open in older versions, which ignore them.
 - Tested with the new `Scripts/ui_checks.sh panel` and every other suite. Not tested: dragging a slider with a real mouse, the Mac's color window by hand, real game footage. Not yet seen by Shane.
 
-## 0.26.0 - 2027-01-02 (not released)
+## 0.26.0 - 2027-01-02 (released with 0.31.0)
 Step 1 of `TIMELINE_PLAN.md`, agreed with Shane.
 - New timeline: a colored row with an icon for each kind of drawing and for voiceovers. Drawings that show together get a line each. Bands can be dragged, and a drawing's right end stretched past its freeze. Dropped near a freeze, a drawing snaps onto it.
 - A freeze takes up its real length in the video row, and what follows moves over, as in the saved video. Drag its right edge to change its length, or its middle to move it with its drawings. One ⌘Z undoes a whole drag.
@@ -88,26 +88,26 @@ Step 1 of `TIMELINE_PLAN.md`, agreed with Shane.
 - Fixed, found in review: a drawing added up to 0.02 seconds off a frozen frame never showed during the freeze, also in saved projects; a voiceover could be moved to the very end, where nothing of it played.
 - Tested with `Scripts/ui_checks.sh timeline` (real drags and clicks on made-up videos, compared with the saved file) and every other suite. Not tested: real game footage. Not yet seen by Shane.
 
-## 0.25.0 - 2027-01-01 (not released)
+## 0.25.0 - 2027-01-01 (released with 0.31.0)
 - A drawing goes away when its freeze ends, whatever the freeze's length. Moving the freeze moves its drawings. To leave one up after the freeze, choose **while frozen → Keep it 3 seconds longer** in the Draw list. Drawings without a freeze still show for three seconds.
 - Projects saved by 0.23.0 or 0.24.0 get this too, for drawings whose times weren't changed.
 - Fixed: jumping to a drawing could land a thousandth of a second before it, so it didn't show.
 - Fixed: drawing while the video played could put the drawing on a slightly earlier frame than the one on screen.
 - Asked for by Shane. Tested in saved and compressed videos and in the window, with made-up videos. Not yet seen by Shane.
 
-## 0.24.0 - 2027-01-01 (not released)
+## 0.24.0 - 2027-01-01 (released with 0.31.0)
 - Timeline zoom: the − and + keys, [ and ], or the buttons under the timeline, each step half or twice as close, from the whole video down to about two seconds. It zooms around the frame on screen, loads new small pictures for the part in view, follows along while playing and goes along when you jump to a marker. A bar beside the buttons shows where you are and can be dragged. No pinch zoom, as Shane asked.
 - Trim handles, markers, drawings, freezes and voiceovers stay at the right time at every zoom. Zooming changes no edits and isn't saved in projects.
 - Tested with `Scripts/ui_checks.sh zoom` (real clicks, drags and key presses on a made-up 40-minute video) and every other suite. Not tested: scrolling sideways on a real trackpad, and real game footage. Not yet seen by Shane.
 
-## 0.23.0 - 2027-01-01 (not released)
+## 0.23.0 - 2027-01-01 (released with 0.31.0)
 - Chapter list in the left column, under the videos: every marker with its color, time and full note, filling in as markers are dropped and notes typed. The chapter on screen is highlighted; click one to jump to it. Markers outside the trim are dimmed, because saved videos won't have them.
 - ↑ and ↓ go to the previous and next marker, and the video keeps playing if it was. With no markers, they move through the video list as before.
 - Drawing an arrow, circle, box or text freezes that frame for 3 seconds. Change each freeze's length in the list; **Freeze → When I draw** changes the default or turns it off. Several drawings on one frame share a freeze. It moves and goes with its drawing, and one ⌘Z takes both away. Drawings an AI app adds don't freeze unless it asks for it.
 - Open Recent in the File menu and the Project menu: the last ten projects you opened or saved. Projects opened by an AI app aren't added.
 - Asked for by Shane. Tested with real key presses and made-up videos in every suite. Not tested: clicking Open Recent in the real menu bar. Not yet seen by Shane.
 
-## 0.22.0 - 2027-01-01 (not released)
+## 0.22.0 - 2027-01-01 (released with 0.31.0)
 Last planned step of bringing Shosho Video Frame Capture's features into Video Boss.
 - Freeze: holds the frame on screen for 1 to 60 seconds. Drawings on that frame stay up during the freeze, and later drawings, captions and chapters move with it.
 - Voiceover: record with the microphone while the video plays, or add an audio file. The video's own sound is lowered to 20%, muted or kept. A voiceover carries on through a freeze.
@@ -118,7 +118,7 @@ Last planned step of bringing Shosho Video Frame Capture's features into Video B
 - Drawings and captions are now painted frame by frame. 1,500 captions on a 4K clip peaked at about 500 MB of memory; macOS's own method needed about 10 GB. The combined-queue preview now shows drawings and captions.
 - Tested with `Scripts/ui_checks.sh extras` and every other suite, measuring frames, sound levels and times in the saved files. Not tested: recording with a real microphone, hearing a voiceover in the window, real game footage, and a full-length game. Not yet seen by Shane.
 
-## 0.21.0 - 2027-01-01 (not released)
+## 0.21.0 - 2027-01-01 (released with 0.31.0)
 Second step of bringing Shosho Video Frame Capture's features into Video Boss.
 - Draw on the video: arrows, circles, boxes and text, in seven colors and three sizes. Drag to draw, or click to place text. Each one shows for three seconds from the frame on screen; change its times in the Draw list. Bars on the timeline show when each appears.
 - Click a drawing to select it, drag it to move it, and drag its ends or corners to reshape it. ⌘Z undoes, Delete removes, Esc stops drawing.
@@ -127,7 +127,7 @@ Second step of bringing Shosho Video Frame Capture's features into Video Boss.
 - Rotated clips keep a 29.97 frame rate instead of becoming 30.
 - Tested with real mouse events and made-up videos, comparing saved frames with what was drawn. Not tested: real game footage, more than a few drawings in one render, and the combined-queue preview, which doesn't show drawings. Not yet seen by Shane.
 
-## 0.20.0 - 2027-01-01 (not released)
+## 0.20.0 - 2027-01-01 (released with 0.31.0)
 Video Boss is becoming the one app: features from Shosho Video Frame Capture are being rebuilt here in Swift.
 - Find scenes: puts a marker at every cut in the trimmed range, with Fewer / Normal / More. Three minutes of a 1080p game scanned in about 3.5 seconds.
 - Markers have a color and a note, in a list under the timeline. M adds one at the frame on screen; typing a note doesn't trigger the editing keys.
@@ -138,7 +138,7 @@ Video Boss is becoming the one app: features from Shosho Video Frame Capture are
 - Fixed: Split at markers could start a part with one stray frame from the previous scene.
 - Tested with every suite in `Scripts/ui_checks.sh` and `Scripts/mcp_checks.py`. Not tested: the save, open and quit dialogs, double-clicking a project in Finder (not supported yet), a real multi-hour render with chapters, and chapters in the QuickTime app itself (Apple's chapter reader sees them). Not yet seen by Shane.
 
-## 0.19.1 - 2027-01-01 (not released)
+## 0.19.1 - 2027-01-01 (released with 0.31.0)
 - Save clip now shows the resolution it keeps, such as "Save clip (original 1080p)". It never used the Small / Good / Sharp sizes; only Compress MP4 does.
 - Fixed: the recommended sizes ignored how compressed the source already was, so Good could come out bigger than the original. Small, Good and Sharp now use at most 60%, 75% and 90% of the source's own video bitrate. High-quality sources keep the same sizes as before. The Android app doesn't have this limit.
 - Tested with `Scripts/ui_checks.sh preset`: real renders from a normal and a heavily compressed 10-second 1080p video came out at 480p, 720p and 1080p, each smaller than its source, and Save clip kept 1080p. The key, share, progress and MCP checks pass. Confirmed by Shane: the Save clip label and the preset sizes look good. A real two-hour compress was not checked.
