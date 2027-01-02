@@ -99,6 +99,7 @@ import AVFoundation
         check("every drawing ends with the freeze", item.drawings.allSatisfy { $0.isHeld }, item.drawings.map { $0.end - $0.start })
         t.moveFreeze(item.extras.freezes[0].id, to: 3); check("moving the freeze takes them along", holds() == [[3, 5]] && item.drawings.allSatisfy { near($0.start, 3) && $0.isHeld }, holds()); _ = t.undoDrawing(); check("and undo brings them back", holds() == [[2, 5]] && item.drawings.allSatisfy { near($0.start, 2) })
         t.change { $0.freezes = [] }; check("without a freeze they show for three seconds", item.drawings.allSatisfy { near($0.end - $0.start, 3) }); t.seek(2); t.addFreeze(3); check("adding one holds them again", item.drawings.allSatisfy { $0.isHeld } && holds() == [[2, 3]])
+        item.extras.still = true   // whole from the first frame to the last; animation_checks covers the rest
         t.saveClip(); while t.busy { await wait(0.05) }; var there: [Double] = []; for s in [1.9, 2.05, 3.5, 4.95, 5.1, 6] { let got = await frame(t.lastOutput!, s); let c = compare(got, item.drawings, 2); there.append(c.drawn > 0.01 && c.wrong < c.drawn / 2 ? 1 : 0) }
         check("in the saved file they leave as the video moves on", there == [0, 1, 1, 1, 0, 0], there)
         t.compress(); while t.busy { await wait(0.05) }; there = []; for s in [1.9, 2.1, 4.9, 5.15] { let got = await frame(t.lastOutput!, s); let c = compare(got, item.drawings, 2); there.append(c.wrong < c.drawn / 2 ? 1 : 0) }; check("in Compress MP4 too", there == [0, 1, 1, 0], there)

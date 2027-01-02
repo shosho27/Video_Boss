@@ -23,35 +23,40 @@ struct Marks: Equatable {
         }
         return min(max(0, p - shift), duration)
     }
-    func freeze(on t: Double) -> Freeze? { freezes.first { abs($0.at - t) < Self.near } }
+    func freeze(on t: Double) -> Freeze? { Self.nearest(t, in: freezes) }
+    /// The one rule for which freeze something at `t` belongs to: the nearest, if it's within a hair. Two can be that close.
+    static func nearest(_ t: Double, in freezes: [Freeze]) -> Freeze? {
+        freezes.filter { abs($0.at - t) < near }.min { (abs($0.at - t), $0.at) < (abs($1.at - t), $1.at) }
+    }
     func span(_ d: Drawing) -> (from: Double, to: Double) {
         let f = freeze(on: d.start), from = place(f?.at ?? d.start)
         return (from, d.isHeld ? from + (f?.seconds ?? Drawing.held) : place(d.end))
     }
     /// The freeze a drawing made, when no other drawing starts on that frame.
     func ownFreeze(_ d: Drawing) -> Freeze? {
-        guard !drawings.contains(where: { $0.id != d.id && abs($0.start - d.start) < Self.near }) else { return nil }
-        return freezes.first { $0.auto == true && abs($0.at - d.start) < Self.near }
+        guard let f = freeze(on: d.start), f.auto == true, !drawings.contains(where: { $0.id != d.id && freeze(on: $0.start)?.id == f.id }) else { return nil }
+        return f
     }
 
     mutating func snap() { drawings = Self.snapped(drawings, to: extras.freezes) }
     /// A drawing that starts within a hair of a freeze starts on exactly that frame. Otherwise it would only appear once the freeze is over.
     static func snapped(_ drawings: [Drawing], to freezes: [Freeze]) -> [Drawing] {
         drawings.map { old in
-            guard let f = freezes.min(by: { abs($0.at - old.start) < abs($1.at - old.start) }), abs(f.at - old.start) < near else { return old }
+            guard let f = nearest(old.start, in: freezes) else { return old }
             var d = old; d.start = f.at; if old.isHeld { d.end = f.at + Drawing.held }; return d
         }
     }
     /// Drawings that lost their freeze show for three seconds again instead of a single frame.
     mutating func settle() {
         snap()
-        for i in drawings.indices where drawings[i].isHeld && freeze(on: drawings[i].start) == nil {
+        for i in drawings.indices where drawings[i].isHeld && Self.nearest(drawings[i].start, in: extras.freezes) == nil {
             drawings[i].end = min(max(duration, drawings[i].start + Self.shortest), drawings[i].start + Drawing.lasting)
         }
     }
     /// Drawings already on a newly frozen frame, with the usual length, now go away with the freeze too.
     mutating func hold(at t: Double) {
-        for i in drawings.indices where abs(drawings[i].start - t) < Self.near && abs(drawings[i].end - drawings[i].start - Drawing.lasting) < 0.01 {
+        guard let f = freeze(on: t) else { return }
+        for i in drawings.indices where freeze(on: drawings[i].start)?.id == f.id && abs(drawings[i].end - drawings[i].start - Drawing.lasting) < 0.01 {
             drawings[i].end = drawings[i].start + Drawing.held
         }
         snap()
@@ -59,9 +64,9 @@ struct Marks: Equatable {
     /// Drawings on the frozen frame go along. Two freezes can't share a frame.
     mutating func moveFreeze(_ id: UUID, to t: Double) {
         guard let i = extras.freezes.firstIndex(where: { $0.id == id }) else { return }
-        let old = extras.freezes[i].at, new = min(max(0, t), duration - 0.05)
-        guard new != old, !extras.freezes.contains(where: { $0.id != id && abs($0.at - new) < Self.near }) else { return }
-        for n in drawings.indices where abs(drawings[n].start - old) < Self.near {
+        let new = min(max(0, t), duration - 0.05)
+        guard new != extras.freezes[i].at, !extras.freezes.contains(where: { $0.id != id && abs($0.at - new) < Self.near }) else { return }
+        for n in drawings.indices where Self.nearest(drawings[n].start, in: extras.freezes)?.id == id {
             let long = drawings[n].end - drawings[n].start, held = drawings[n].isHeld
             drawings[n].start = new; drawings[n].end = held ? new + Drawing.held : min(max(duration, new + Self.shortest), new + long)
         }

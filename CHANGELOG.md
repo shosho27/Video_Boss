@@ -10,7 +10,9 @@ Step 3 of `TIMELINE_PLAN.md`, and typing on the video.
 - Compress MP4 renders animated drawings first, so it takes longer with them than without.
 - MCP: `animate_in` and `animate_out` on drawings, and `animate` for a whole clip. Drawings sent without them are drawn on and off.
 - Drawings in projects from before this version don't animate until you choose to. Projects from this version open in older ones, which ignore it.
-- Tested with the new `Scripts/ui_checks.sh animation`. Not tested: real game footage. Not yet seen by Shane.
+- Going to another video while typing keeps the words and their undo step in the video they belong to.
+- With two freezes less than 0.04 seconds apart, a drawing always belongs to the nearest one: when it is added, moved, removed, or opened from a project.
+- Tested with all 18 check suites, `Scripts/ui_checks.sh animation` among them. Not tested: real game footage. Not yet seen by Shane.
 
 ## 0.27.0 - 2027-01-02 (not released)
 Step 2 of `TIMELINE_PLAN.md`.

@@ -48,6 +48,7 @@ final class TrimModel: ObservableObject {
     @Published var projectURL: URL?
     @Published var drawingTool: Drawing.Kind?
     @Published var pen = Pen() { didSet { if pen.motion != oldValue.motion { pen.motion.keep() } } }
+    var endTyping: (() -> Void)?         // keeps the words being typed on the video, before another one comes up
     @Published var selectedDrawing: UUID? { didSet { if selectedDrawing != nil { selectedFreeze = nil } } }   // one thing at a time
     @Published var selectedFreeze: UUID?
     var lastTune: (what: String, at: Double)?
@@ -185,7 +186,7 @@ final class TrimModel: ObservableObject {
     }
 
     func select(_ id: UUID?) {
-        live?.stop(); selectedID = id; selectedDrawing = nil; drawingTool = nil
+        endTyping?(); live?.stop(); selectedID = id; selectedDrawing = nil; drawingTool = nil
         player.pause()
         if let item = selected {
             player.replaceCurrentItem(with: AVPlayerItem(url: item.url))

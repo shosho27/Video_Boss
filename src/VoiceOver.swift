@@ -149,7 +149,7 @@ extension TrimModel {
         guard let item = selected, item.duration > 0 else { return }
         stopPlayback()
         let at = max(0, min(playhead, item.duration - 0.05))
-        if let i = item.extras.freezes.firstIndex(where: { abs($0.at - at) < 0.02 }) { change { $0.freezes[i].seconds = seconds } }
+        if let f = Marks.nearest(at, in: item.extras.freezes), let i = item.extras.freezes.firstIndex(where: { $0.id == f.id }) { change { $0.freezes[i].seconds = seconds } }
         else { change { $0.freezes.append(Freeze(at: at, seconds: seconds)); $0.freezes.sort { $0.at < $1.at } } }
         var m = item.marks; m.hold(at: at); item.drawings = m.drawings
         status = "The picture freezes at \(TimeFormat.string(at)) for \(TimeFormat.string(seconds)). Draw here to explain it."

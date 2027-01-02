@@ -26,11 +26,11 @@ extension TrimModel {
     func drawingTimes(_ item: TrimItem) -> (Double, Double) {
         let start = max(0, min(playhead, item.duration - 0.5)); return (start, min(item.duration, start + 3))
     }
-    func removeDrawing(_ id: UUID?) -> Bool {
-        guard let item = selected, item.drawings.contains(where: { $0.id == id }) else { return false }
-        rememberDrawings()
+    func removeDrawing(_ id: UUID?, in other: TrimItem? = nil) -> Bool {
+        guard let item = other ?? selected, item.drawings.contains(where: { $0.id == id }) else { return false }
+        remember(item.marks, in: item)
         if let i = ownFreeze(of: id, item) { item.extras.freezes.remove(at: i) }
-        item.drawings.removeAll { $0.id == id }; selectedDrawing = nil; return true
+        item.drawings.removeAll { $0.id == id }; if item === selected { selectedDrawing = nil }; return true
     }
     /// How long drawing something freezes its frame. 0 = it doesn't.
     static var drawFreeze: Double {
@@ -42,11 +42,11 @@ extension TrimModel {
         guard let item = selected else { return }
         rememberDrawings(); var d = d
         let seconds = Self.drawFreeze
-        if seconds > 0, !item.extras.freezes.contains(where: { abs($0.at - d.start) < 0.02 }) {
+        if seconds > 0, Marks.nearest(d.start, in: item.extras.freezes) == nil {
             item.extras.freezes.append(Freeze(at: d.start, seconds: seconds, auto: true)); item.extras.freezes.sort { $0.at < $1.at }
             var m = item.marks; m.hold(at: d.start); item.drawings = m.drawings   // also what was already drawn on this frame
         }
-        let held = item.extras.freezes.first { abs($0.at - d.start) < 0.02 }
+        let held = Marks.nearest(d.start, in: item.extras.freezes)
         if let held { d.start = held.at; d.end = held.at + Drawing.held }
         item.drawings.append(d); selectedDrawing = d.id
         status = "\(d.kind.rawValue) added at \(TimeFormat.string(d.start))." + (held.map { " It shows while the picture freezes there for \(TimeFormat.string($0.seconds)); drag the edge of the freeze to change that." } ?? " Drag the end of its band to change that.")
@@ -63,14 +63,14 @@ extension TrimModel {
     }
     /// The freeze a drawing made, when no other drawing starts on that frame.
     private func ownFreeze(of id: UUID?, _ item: TrimItem) -> Int? {
-        guard let d = item.drawings.first(where: { $0.id == id }), !item.drawings.contains(where: { $0.id != id && abs($0.start - d.start) < 0.02 }) else { return nil }
-        return item.extras.freezes.firstIndex { $0.auto == true && abs($0.at - d.start) < 0.02 }
+        guard let d = item.drawings.first(where: { $0.id == id }), let f = item.marks.ownFreeze(d) else { return nil }
+        return item.extras.freezes.firstIndex { $0.id == f.id }
     }
     func changeDrawing(_ id: UUID, _ edit: (inout Drawing) -> Void) {
         guard let item = selected, let i = item.drawings.firstIndex(where: { $0.id == id }) else { return }
         var d = item.drawings[i]; edit(&d); guard d != item.drawings[i] else { return }
         rememberDrawings()
-        if d.start != item.drawings[i].start, let f = ownFreeze(of: id, item), !item.extras.freezes.contains(where: { abs($0.at - d.start) < 0.02 }) {
+        if d.start != item.drawings[i].start, let f = ownFreeze(of: id, item), Marks.nearest(d.start, in: item.extras.freezes) == nil {
             item.extras.freezes[f].at = d.start; item.extras.freezes.sort { $0.at < $1.at }
         }
         item.drawings[i] = d; Self.settle(item)
@@ -95,28 +95,38 @@ struct DrawingCanvas: NSViewRepresentable {
         override var mouseDownCanMoveWindow: Bool { false }
 
         // Words are typed right on the picture: a double-click on a text, or placing a new one, opens them.
-        private var words: (id: UUID, box: NSTextView, before: Marks)?
-        private let typed = UndoManager()
+        private var words: (id: UUID, box: NSTextView, before: Marks, item: TrimItem)?   // `item`: the clip they belong to, also when another one comes up
+        private lazy var typed: UndoManager = {
+            let m = UndoManager()   // undoing changes the box without telling its delegate
+            for n in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] { NotificationCenter.default.addObserver(self, selector: #selector(keepWords), name: n, object: m) }
+            return m
+        }()
+        private var styled: (size: CGFloat, color: NSColor)?
         func type(_ id: UUID) {
             finish(); guard let item, let d = item.drawings.first(where: { $0.id == id && $0.kind == .text }), let window else { return }
             let box = NSTextView(frame: .zero); box.isRichText = false; box.allowsUndo = true; box.drawsBackground = false; box.isVerticallyResizable = false
             box.textContainer?.lineFragmentPadding = 0; box.textContainer?.widthTracksTextView = true; box.string = d.text; box.delegate = self; box.setAccessibilityLabel("Words on the video")
-            words = (id, box, item.marks); addSubview(box); place(); window.makeFirstResponder(box); box.selectAll(nil); needsDisplay = true
+            words = (id, box, item.marks, item); model?.endTyping = { [weak self] in self?.finish() }; styled = nil; addSubview(box); place(); window.makeFirstResponder(box); box.selectAll(nil); needsDisplay = true
             model?.status = "Type the words. Click anywhere else, or press Esc, when you're done."
         }
         /// Keeps the typing exactly over the words, which grow and shrink around their middle.
         func place() {
-            guard let (id, box, _) = words else { return }
+            guard let (id, box, _, _) = words else { return }
             guard !playing, let d = visible().first(where: { $0.id == id }), model?.selectedDrawing == id else { DispatchQueue.main.async { [weak self] in if self?.words?.box === box { self?.finish() } }; return }
             let r = picture, f = DrawingPainter.font(d, r.size), line = NSMutableParagraphStyle(); line.alignment = .center
             let look: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: d.nsColor, .paragraphStyle: line]
-            box.textContainerInset = DrawingPainter.margin(f); box.typingAttributes = look; box.textStorage?.setAttributes(look, range: NSRange(location: 0, length: box.string.utf16.count)); box.insertionPointColor = .white
+            if styled?.size != f.pointSize || styled?.color != d.nsColor {   // not at every key: that would break undo
+                styled = (f.pointSize, d.nsColor); box.textContainerInset = DrawingPainter.margin(f); box.insertionPointColor = .white
+                box.textStorage?.setAttributes(look, range: NSRange(location: 0, length: box.string.utf16.count))
+            }
+            box.typingAttributes = look
             box.frame = DrawingPainter.frame(d, r.size).offsetBy(dx: r.minX, dy: r.minY).insetBy(dx: -1, dy: 0)
         }
         override func layout() { super.layout(); place() }
         func undoManager(for view: NSTextView) -> UndoManager? { typed }
-        func textDidChange(_ n: Notification) {
-            guard let (id, box, _) = words, let item, let i = item.drawings.firstIndex(where: { $0.id == id }) else { return }
+        func textDidChange(_ n: Notification) { keepWords() }
+        @objc private func keepWords() {
+            guard let (id, box, _, item) = words, let i = item.drawings.firstIndex(where: { $0.id == id }) else { return }
             item.drawings[i].text = box.string; place(); needsDisplay = true
         }
         func textDidEndEditing(_ n: Notification) { finish() }
@@ -126,10 +136,10 @@ struct DrawingCanvas: NSViewRepresentable {
         }
         /// One ⌘Z takes back everything typed. A text left empty goes away.
         private func finish() {
-            guard let (id, box, before) = words, let item else { return }
-            words = nil; typed.removeAllActions(); if window?.firstResponder === box { window?.makeFirstResponder(nil) }; box.removeFromSuperview(); needsDisplay = true
+            guard let (id, box, before, item) = words else { return }
+            words = nil; model?.endTyping = nil; typed.removeAllActions(); if window?.firstResponder === box { window?.makeFirstResponder(nil) }; box.removeFromSuperview(); needsDisplay = true
             guard let i = item.drawings.firstIndex(where: { $0.id == id }), let old = before.drawings.first(where: { $0.id == id }), item.drawings[i].text != old.text else { return }
-            if item.drawings[i].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, model?.selected === item { item.drawings[i].text = old.text; _ = model?.removeDrawing(id) }
+            if item.drawings[i].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { item.drawings[i].text = old.text; _ = model?.removeDrawing(id, in: item) }
             else { var m = item.marks; m.drawings[i].text = old.text; model?.remember(m, in: item) }
         }
 

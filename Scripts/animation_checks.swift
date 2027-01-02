@@ -108,12 +108,23 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
         await click(spot(0.5, 0.5), times: 2); check("a double-click opens its words, all selected", box() != nil && w.firstResponder === box() && box()!.selectedRange().length == 9, w.firstResponder as Any)
         for c in "jm" { await key(0, String(c)) }; await key(36, "\r"); await key(0, "l"); await wait(0.2); picture(".words.png"); check("typing shows at once, and Return makes a line", words() == "jm\nl" && item.markers.isEmpty && !t.isPlaying, words())
         let shown = DrawingPainter.frame(item.drawings[0], canvas().picture.size); check("the box fits its words", near(box()!.frame.width, shown.width + 2, 1) && near(box()!.frame.height, shown.height, 1), box()!.frame)
-        let um = w.firstResponder?.undoManager; print("undo:", um as Any, um?.canUndo as Any, um === w.undoManager, [words()]); um?.undo(); await wait(0.1);   /* what the Edit menu does */ check("⌘Z while typing undoes typing", box() != nil && words() != "jm\nl", [words()]); await key(0, "x")
+        w.firstResponder?.undoManager?.undo(); await wait(0.1);   /* what the Edit menu does */ check("⌘Z while typing undoes typing", box() != nil && words() != "jm\nl", [words()]); await key(0, "x")
         await key(53, "\u{1b}"); check("Esc closes it", box() == nil && !(w.firstResponder is NSText) && !item.drawings.isEmpty); let after = words()
         check("one undo for all of it", item.past.count == steps + 1 && t.undoDrawing() && words() == "Help side", (after, words(), item.past.count - steps))
         await click(spot(0.5, 0.5), times: 2); await key(0, "a"); await click(spot(0.05, 0.05)); check("a click elsewhere keeps the words", box() == nil && words() == "a", words())
         await click(spot(0.5, 0.5), times: 2); await key(51, "\u{7f}"); await click(spot(0.05, 0.05)); check("left empty, it goes", item.drawings.isEmpty); _ = t.undoDrawing(); check("and undo brings it back with its words", words() == "a", words())
         await click(spot(0.5, 0.5), times: 2); let typing = box() != nil; t.togglePlay(); await wait(0.4); check("playing closes it", typing && box() == nil); t.stopPlayback()
+        do {   // another clip comes up while typing
+            let here = t.selectedID!, other = TrimItem(url: item.url); other.duration = item.duration; other.width = item.width; other.height = item.height; other.end = item.end; other.fps = item.fps; t.items.append(other)
+            item.drawings = [make(.text, nil, nil)]; t.seek(1.5); await wait(0.3); var n = item.past.count
+            await click(spot(0.5, 0.5)); await click(spot(0.5, 0.5), times: 2); await key(0, "z"); let open = box() != nil; t.select(other.id)
+            check("another clip closes it, with one undo step in the first", open && box() == nil && words() == "z" && item.past.count == n + 1 && other.past.isEmpty && other.drawings.isEmpty, (open, words(), item.past.count - n, other.past.count))
+            await wait(0.2); t.select(here); await wait(0.3); check("which brings the words back", t.undoDrawing() && words() == "Help side", words())
+            t.seek(1.5); await wait(0.3); n = item.past.count; await click(spot(0.5, 0.5)); await click(spot(0.5, 0.5), times: 2); await key(51, "\u{7f}"); t.select(other.id); await wait(0.2)
+            check("left empty, it goes from the first clip", item.drawings.isEmpty && item.past.count == n + 1 && other.past.isEmpty, (item.drawings.count, item.past.count - n)); t.select(here); await wait(0.2); check("and undo brings it back", t.undoDrawing() && words() == "Help side", words())
+            t.seek(1.5); await wait(0.3); n = item.past.count; await click(spot(0.5, 0.5)); await click(spot(0.5, 0.5), times: 2); await key(0, "q"); canvas().item = other; canvas().place(); await wait(0.2)
+            check("even if only the canvas switched", box() == nil && words() == "q" && item.past.count == n + 1 && other.past.isEmpty, (words(), item.past.count - n)); canvas().item = item; t.items.removeLast(); await wait(0.2)
+        }
         t.seek(4); await wait(0.2); t.drawingTool = .text; await wait(0.1); await click(spot(0.3, 0.3)); await key(0, "n"); await key(53, "\u{1b}"); check("a new text is typed right where it's placed", item.drawings.last?.text == "n" && item.drawings.last?.enter == Motion(), item.drawings.last?.text ?? "")
         print(bad == 0 ? "PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     }

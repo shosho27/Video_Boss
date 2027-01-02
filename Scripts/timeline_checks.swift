@@ -72,6 +72,21 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
             t.seek(4.5); t.togglePlay(); while t.frozen == nil { await wait(0.02) }; check("also while it plays", item.drawings.contains { $0.shows(at: t.playhead) }, t.playhead); t.stopPlayback()
             var m = Marks(drawings: [Drawing(kind: .arrow, x1: 0, y1: 0, x2: 1, y2: 1, start: 1, end: 4)], extras: Extras(), duration: 10); m.extras.freezes = [Freeze(at: 9, seconds: 3)]
             m.moveDrawing(m.drawings[0].id, by: 8.05, snap: 0.2); check("dropped on a late freeze it stays there, cut short at the end", m.drawings[0].start == 9 && m.drawings[0].end == 10, (m.drawings[0].start, m.drawings[0].end))
+            do {   // two freezes 25 ms apart: everything goes by the nearest one
+                let box = { (s: Double) in Drawing(kind: .box, x1: 0.1, y1: 0.1, x2: 0.5, y2: 0.5, start: s, end: s + 3) }, pair = [Freeze(at: 5, seconds: 3, auto: true), Freeze(at: 5.025, seconds: 2, auto: true)]
+                for (s, want) in [(5.010, 5.0), (5.016, 5.025), (5.0, 5.0), (5.025, 5.025), (5.04, 5.025)] {
+                    item.drawings = []; item.extras = Extras(); item.extras.freezes = pair; t.addDrawing(box(s))
+                    check("drawn at \(s) between two close freezes it gets the nearest", item.drawings[0].start == want && item.drawings[0].isHeld && item.extras.freezes.count == 2, item.drawings[0].start)
+                    check("reopening a project picks the same", Marks.snapped([box(s)], to: pair.reversed())[0].start == want)
+                    for f in pair {
+                        var a = item.marks; a.moveFreeze(f.id, to: 8); check("moving the freeze at \(f.at) takes only its own", a.drawings[0].start == (f.at == want ? 8 : want), a.drawings[0].start)
+                        var b = Marks(drawings: [box(s)], extras: item.extras, duration: d); b.moveFreeze(f.id, to: 8); check("also one that never snapped", b.drawings[0].start == (f.at == want ? 8 : want), b.drawings[0].start)
+                    }
+                    _ = t.removeDrawing(item.drawings[0].id); check("removing it takes the nearest freeze along", item.extras.freezes.map(\.at) == [want == 5 ? 5.025 : 5], item.extras.freezes.map(\.at))
+                }
+                item.drawings = [box(5), box(5.025)]; item.drawings[0].end = 5 + Drawing.held; item.drawings[1].end = 5.025 + Drawing.held; item.extras.freezes = pair
+                _ = t.removeDrawing(item.drawings[0].id); check("with one on each, each keeps its own", item.extras.freezes.map(\.at) == [5.025] && item.drawings.map(\.start) == [5.025], item.extras.freezes.map(\.at))
+            }
             m.drawings[0].start = 1; m.drawings[0].end = 4; m.moveDrawing(m.drawings[0].id, by: 7.5, snap: 0.2); check("elsewhere near the end it keeps its length", m.drawings[0].start == 7 && m.drawings[0].end == 10, m.drawings[0].start)
             item.extras = Extras(); item.drawings = []; item.extras.voices = [Voice(path: long.path, start: 1, length: 2)]; await wait(0.2)
             await drag(spot(2, lane: 0), NSPoint(x: strip().maxX - 1, y: spot(2, lane: 0).y)); check("a voiceover dragged to the end still plays in full", near(item.extras.voices[0].start, d - 2, 0.02), item.extras.voices[0].start)
