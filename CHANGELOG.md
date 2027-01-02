@@ -12,7 +12,7 @@ Projects whose video has moved, reported by Shane.
 - Fixed: after a folder was copied to another drive, the project could follow its video into the Trash instead of finding the copy right beside it.
 - Closing the window with unsaved edits asks whether to save them, as quitting and opening another project already did. Not saving keeps them until Video Boss quits.
 - MCP: find_video does the same for a clip whose error in status says the video is missing.
-- Tested with all 20 check suites; the new `Scripts/ui_checks.sh close` runs the real app window. Not yet seen by Shane.
+- Tested with all 20 check suites; the new `Scripts/ui_checks.sh close` runs the real app window. Shane confirmed on 2027-01-02 that his real project, moved to another drive, came back with all its edits. Not yet tried by hand: the dialogs that ask where a video is, and the save question when closing the window.
 
 ## 0.29.0 - 2027-01-02 (not released)
 Step 4 of `TIMELINE_PLAN.md`: the razor.
