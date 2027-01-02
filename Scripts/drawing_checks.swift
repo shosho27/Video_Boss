@@ -105,7 +105,8 @@ import AVFoundation
         // In the window, also when the click lands while it plays
         let had = item.drawings.count; t.seek(1.5); await wait(0.3); t.togglePlay(); while t.frozen == nil { await wait(0.02) }; let up = item.drawings.filter { $0.shows(at: t.playhead) }.count; while t.frozen != nil { await wait(0.02) }; await wait(0.2)
         check("playing shows them during the freeze only", up == had && item.drawings.allSatisfy { !$0.shows(at: t.playhead) } && t.isPlaying, (up, t.playhead))
-        while t.playhead < 3.5 { await wait(0.02) }; t.drawingTool = .arrow; await drag((0.1, 0.1), (0.3, 0.3)); await wait(0.4)
+        while t.playhead < 3.5 { await wait(0.02) }; all(view).first { $0 is DrawingCanvas.Canvas }?.enclosingScrollView?.documentView?.scroll(.zero); await wait(0.1)   // compressing scrolled to the progress bar
+        t.drawingTool = .arrow; await drag((0.1, 0.1), (0.3, 0.3)); await wait(0.4)
         check("one drawn while it plays stays on its frame", item.drawings.count == had + 1 && !t.isPlaying && item.drawings.last!.shows(at: t.playhead) && item.drawings.last!.isHeld, (item.drawings.last!.start, t.playhead)); _ = t.undoDrawing()
         t.drawingTool = nil; item.extras.freezes = []; for i in item.drawings.indices { item.drawings[i].end = 5 }; t.seek(2); await wait(0.2)   // the saved files below are compared without freezes
 

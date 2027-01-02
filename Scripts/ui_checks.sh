@@ -8,7 +8,8 @@
 # drawing = arrows, circles, boxes and text: drawing them, and every kind of saved file showing them.
 # extras = freezes, voiceovers, captions, GIF, MP3 and contact sheets. It never uses the microphone.
 # zoom = the timeline's − and + buttons, and editing while zoomed in.
-# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras|zoom ["dist/Video Boss.app"]
+# timeline = dragging freezes and bands, flags, and the white line, compared with the saved video.
+# Needs a built app for its ffmpeg.   Scripts/ui_checks.sh key|share|progress|preset|scene|size|marker|project|chapter|drawing|extras|zoom|timeline ["dist/Video Boss.app"]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SUITE="$1"; APP="${2:-dist/Video Boss.app}"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.26.0 - 2027-01-02 (not released)
+Step 1 of `TIMELINE_PLAN.md`, agreed with Shane.
+- New timeline: a colored row with an icon for each kind of drawing and for voiceovers. Drawings that show together get a line each. Bands can be dragged, and a drawing's right end stretched past its freeze. Dropped near a freeze, a drawing snaps onto it.
+- A freeze takes up its real length in the video row, and what follows moves over, as in the saved video. Drag its right edge to change its length, or its middle to move it with its drawings. One ⌘Z undoes a whole drag.
+- Zoomed out, flags show freezes too narrow to grab. Close ones share a flag, such as "3 freezes". Clicking one zooms in.
+- The white line moves through a freeze while the picture stands still.
+- The drawing tools and Freeze moved next to the zoom buttons, right above the timeline. The key help moved to Help → Keyboard Shortcuts (⌘/).
+- The window does less work while a video plays. The video keeps at least 40% of the space however many rows there are, unless its size was set by hand.
+- Fixed: a freeze made by a new drawing didn't hold drawings already on that frame, so they stayed up after it.
+- Fixed, found in review: a drawing added up to 0.02 seconds off a frozen frame never showed during the freeze, also in saved projects; a voiceover could be moved to the very end, where nothing of it played.
+- Tested with `Scripts/ui_checks.sh timeline` (real drags and clicks on made-up videos, compared with the saved file) and every other suite. Not tested: real game footage. Not yet seen by Shane.
+
 ## 0.25.0 - 2027-01-01 (not released)
 - A drawing goes away when its freeze ends, whatever the freeze's length. Moving the freeze moves its drawings. To leave one up after the freeze, choose **while frozen → Keep it 3 seconds longer** in the Draw list. Drawings without a freeze still show for three seconds.
 - Projects saved by 0.23.0 or 0.24.0 get this too, for drawings whose times weren't changed.

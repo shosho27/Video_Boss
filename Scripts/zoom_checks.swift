@@ -26,7 +26,7 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
     func mouse(_ k: NSEvent.EventType, _ p: NSPoint) async { nsapp.postEvent(NSEvent.mouseEvent(with: k, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false); await wait(0.04) }
     func drag(_ a: NSPoint, _ b: NSPoint) async { await mouse(.leftMouseDown, a); for i in 1...5 { let k = Double(i) / 5; await mouse(.leftMouseDragged, NSPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k)) }; await mouse(.leftMouseUp, b); await wait(0.15) }
     func at(_ share: Double, _ up: Double = 0.5) -> NSPoint { let r = strip(); return NSPoint(x: r.minX + r.width * share, y: r.minY + r.height * up) }
-    func press(_ plus: Bool) async { let r = strip(), q = NSPoint(x: r.minX + (plus ? 82 : 12), y: r.minY - 18); await mouse(.leftMouseDown, q); await mouse(.leftMouseUp, q); await wait(0.1) }
+    func press(_ plus: Bool) async { let r = strip(), q = NSPoint(x: r.minX + (plus ? 78 : 12), y: r.maxY + 20); await mouse(.leftMouseDown, q); await mouse(.leftMouseUp, q); await wait(0.1) }
     func picture(_ name: String) { let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep); try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2] + name)) }
     Task { @MainActor in
         while t.items.first.map({ $0.thumbnails.isEmpty }) ?? true { await wait(0.05) }; await wait(0.5)
@@ -47,7 +47,7 @@ final class ActiveWindow: NSWindow { override var isKeyWindow: Bool { true }; ov
         let before = item.viewStart; let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -100, wheel3: 0)!
         let scr = w.convertPoint(toScreen: at(0.5)); cg.location = CGPoint(x: scr.x, y: NSScreen.screens[0].frame.height - scr.y)
         if let e = NSEvent(cgEvent: cg), e.window === w { nsapp.postEvent(e, atStart: false); await wait(0.2); check("scrolling sideways moves along", item.viewStart > before, item.viewStart - before) } else { print("note: a made-up scroll couldn't be aimed at the window, so scrolling isn't checked") }
-        let bar = NSPoint(x: r.minX + 100 + (r.width - 100) / 2, y: r.minY - 18); await mouse(.leftMouseDown, bar); await mouse(.leftMouseUp, bar); await wait(0.1)
+        let bar = NSPoint(x: r.midX, y: r.minY - 16); await mouse(.leftMouseDown, bar); await mouse(.leftMouseUp, bar); await wait(0.1)
         check("the bar moves the view, not the video", abs(item.viewStart + item.viewSpan / 2 - 1200) < 60 && t.playhead < 700, (item.viewStart, t.playhead))
         t.goToMarker(1); t.seek(100); t.goToMarker(1); await wait(0.2); check("jumping to a marker brings it into view", item.inView(610) && abs(t.playhead - 610) < 0.1, item.viewStart)
         t.seek(1000); await wait(0.2); while item.canZoomIn { await press(true); if item.zoom > 5000 { break } }; check("closest shows a couple of seconds", item.zoom == 1024 && item.viewSpan > 2 && item.viewSpan < 2.5, item.viewSpan)

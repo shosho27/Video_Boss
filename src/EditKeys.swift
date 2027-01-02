@@ -53,7 +53,7 @@ struct EditKeys: NSViewRepresentable {
             }
             // + is Shift-= on most keyboards, so = counts too. With Command works as well, as in other apps.
             if held.isSubset(of: [.shift, .command]), let c = event.charactersIgnoringModifiers, ["+", "=", "-", "_", "[", "]"].contains(c) {
-                model.selected?.zoomTimeline(["+", "=", "]"].contains(c), around: model.playhead); return true
+                model.selected?.zoomTimeline(["+", "=", "]"].contains(c), around: model.position); return true
             }
             // Up and down belong to the video list when there are no markers to move between.
             if held.isEmpty, event.keyCode == 125 || event.keyCode == 126, model.selected?.markers.isEmpty == false { model.goToMarker(event.keyCode == 125 ? 1 : -1); return true }

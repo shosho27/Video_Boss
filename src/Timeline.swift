@@ -1,0 +1,357 @@
+import SwiftUI
+import AppKit
+
+/// A clip's drawings and freezes, and where they sit on the timeline. The timeline runs in played time: a freeze takes up its real
+/// length there and moves everything after it along, just as in a saved video.
+struct Marks: Equatable {
+    var drawings: [Drawing], extras: Extras
+    let duration: Double
+    static let near = 0.02, shortest = 0.1
+
+    var freezes: [Freeze] { extras.freezes.filter { $0.at < duration }.sorted { $0.at < $1.at } }
+    var length: Double { max(0.001, duration) + freezes.reduce(0) { $0 + $1.seconds } }
+
+    /// Where a moment of the video is on the timeline. The frozen frame itself is where its freeze starts.
+    func place(_ t: Double, without id: UUID? = nil) -> Double { t + freezes.reduce(0) { $0 + ($1.id != id && $1.at < t - Drawing.slack ? $1.seconds : 0) } }
+    /// The moment of the video at a place on the timeline. Anywhere in a freeze is the frozen frame.
+    func source(_ p: Double, without id: UUID? = nil) -> Double {
+        var shift = 0.0
+        for f in freezes where f.id != id {
+            if p <= f.at + shift { break }
+            if p < f.at + shift + f.seconds { return f.at }
+            shift += f.seconds
+        }
+        return min(max(0, p - shift), duration)
+    }
+    func freeze(on t: Double) -> Freeze? { freezes.first { abs($0.at - t) < Self.near } }
+    func span(_ d: Drawing) -> (from: Double, to: Double) {
+        let f = freeze(on: d.start), from = place(f?.at ?? d.start)
+        return (from, d.isHeld ? from + (f?.seconds ?? Drawing.held) : place(d.end))
+    }
+    /// The freeze a drawing made, when no other drawing starts on that frame.
+    func ownFreeze(_ d: Drawing) -> Freeze? {
+        guard !drawings.contains(where: { $0.id != d.id && abs($0.start - d.start) < Self.near }) else { return nil }
+        return freezes.first { $0.auto == true && abs($0.at - d.start) < Self.near }
+    }
+
+    /// A drawing that is only up during a freeze has to start on exactly that frame, or playback steps past it.
+    mutating func snap() {
+        for i in drawings.indices where drawings[i].isHeld { if let f = freeze(on: drawings[i].start) { drawings[i].start = f.at; drawings[i].end = f.at + Drawing.held } }
+    }
+    /// Drawings that lost their freeze show for three seconds again instead of a single frame.
+    mutating func settle() {
+        snap()
+        for i in drawings.indices where drawings[i].isHeld && freeze(on: drawings[i].start) == nil {
+            drawings[i].end = min(max(duration, drawings[i].start + Self.shortest), drawings[i].start + Drawing.lasting)
+        }
+    }
+    /// Drawings already on a newly frozen frame, with the usual length, now go away with the freeze too.
+    mutating func hold(at t: Double) {
+        for i in drawings.indices where abs(drawings[i].start - t) < Self.near && abs(drawings[i].end - drawings[i].start - Drawing.lasting) < 0.01 {
+            drawings[i].end = drawings[i].start + Drawing.held
+        }
+        snap()
+    }
+    /// Drawings on the frozen frame go along. Two freezes can't share a frame.
+    mutating func moveFreeze(_ id: UUID, to t: Double) {
+        guard let i = extras.freezes.firstIndex(where: { $0.id == id }) else { return }
+        let old = extras.freezes[i].at, new = min(max(0, t), duration - 0.05)
+        guard new != old, !extras.freezes.contains(where: { $0.id != id && abs($0.at - new) < Self.near }) else { return }
+        for n in drawings.indices where abs(drawings[n].start - old) < Self.near {
+            let long = drawings[n].end - drawings[n].start, held = drawings[n].isHeld
+            drawings[n].start = new; drawings[n].end = held ? new + Drawing.held : min(max(duration, new + Self.shortest), new + long)
+        }
+        extras.freezes[i].at = new; extras.freezes.sort { $0.at < $1.at }; settle()
+    }
+    mutating func moveFreeze(_ id: UUID, by p: Double) {
+        guard let f = freezes.first(where: { $0.id == id }) else { return }
+        moveFreeze(id, to: source(place(f.at, without: id) + p, without: id))
+    }
+    mutating func stretchFreeze(_ id: UUID, by p: Double) {
+        guard let i = extras.freezes.firstIndex(where: { $0.id == id }) else { return }
+        extras.freezes[i].seconds = min(Freeze.longest, max(Self.shortest, ((extras.freezes[i].seconds + p) * 10).rounded() / 10))
+    }
+    /// A drawing with a freeze of its own takes it along. Near another freeze it snaps onto that frame.
+    mutating func moveDrawing(_ id: UUID, by p: Double, snap: Double) {
+        guard let i = drawings.firstIndex(where: { $0.id == id }) else { return }
+        if let f = ownFreeze(drawings[i]) { moveFreeze(f.id, by: p); return }
+        let long = drawings[i].end - drawings[i].start, held = drawings[i].isHeld, to = span(drawings[i]).from + p
+        let caught = freezes.filter { abs(place($0.at) - to) < snap }.min { abs(place($0.at) - to) < abs(place($1.at) - to) }
+        let free = source(to), on = caught ?? freeze(on: free)   // on a freeze it keeps that frame, and is cut short by the end of the video if need be
+        let t = on?.at ?? max(0, min(free, duration - (held ? 0.05 : long)))
+        drawings[i].start = t; drawings[i].end = held ? t + Drawing.held : min(duration, t + long)
+        settle()
+    }
+    /// On a frozen frame a drawing stays at least as long as the freeze.
+    mutating func stretchDrawing(_ id: UUID, by p: Double, snap: Double) {
+        guard let i = drawings.firstIndex(where: { $0.id == id }) else { return }
+        let to = span(drawings[i]).to + p
+        if let f = freeze(on: drawings[i].start), to <= place(f.at) + f.seconds + snap { drawings[i].end = drawings[i].start + Drawing.held; return }
+        drawings[i].end = max(drawings[i].start + Self.shortest, source(to))
+    }
+    mutating func moveVoice(_ id: UUID, by p: Double) {
+        guard let v = extras.voices.first(where: { $0.id == id }) else { return }
+        moveVoice(id, toPlace: place(v.start) + p)
+    }
+    /// No later than where all of it still fits. One that already runs past the end can stay where it is.
+    mutating func moveVoice(_ id: UUID, toPlace p: Double) {
+        guard let i = extras.voices.firstIndex(where: { $0.id == id }) else { return }
+        let now = place(extras.voices[i].start), latest = max(0, length - extras.voices[i].length)
+        extras.voices[i].start = source(min(max(0, p), max(latest, min(now, length - Self.shortest))))
+    }
+}
+
+extension TrimItem {
+    var marks: Marks { Marks(drawings: drawings, extras: extras, duration: duration) }
+}
+
+extension TrimModel {
+    /// Where the white line is: it moves through a freeze while the picture stands still.
+    var position: Double {
+        guard let item = selected else { return 0 }
+        let m = item.marks
+        if let f = m.freezes.first(where: { $0.id == (frozen ?? thawed) }), abs(f.at - playhead) < Marks.near { return m.place(f.at) + (frozen == nil ? f.seconds : min(f.seconds, frozenFor)) }
+        return m.place(playhead)
+    }
+}
+
+/// One bar above the video row.
+struct Band: Identifiable {
+    enum Row: Int, CaseIterable { case text, box, circle, arrow, voice }
+    let id: UUID, row: Row, from: Double, to: Double, symbol: String, label: String
+    var ink: Color?, lane = 0
+
+    static func color(_ r: Row) -> Color {
+        switch r {
+        case .text: Color(red: 0.93, green: 0.70, blue: 0.22); case .box: Color(red: 0.34, green: 0.60, blue: 0.93)
+        case .circle: Color(red: 0.24, green: 0.72, blue: 0.56); case .arrow: Color(red: 0.91, green: 0.47, blue: 0.31); case .voice: Color(red: 0.66, green: 0.52, blue: 0.90)
+        }
+    }
+    /// Each kind has its own row. Bands that show at the same time get a line each.
+    static func all(_ m: Marks) -> [Band] {
+        var out: [Band] = [], top = 0
+        for row in Row.allCases {
+            var list: [Band] = []
+            if row == .voice {
+                list = m.extras.voices.map { let p = m.place($0.start); return Band(id: $0.id, row: row, from: p, to: p + $0.length, symbol: "mic", label: $0.url.deletingPathExtension().lastPathComponent) }
+            } else {
+                let kind: Drawing.Kind = row == .text ? .text : row == .box ? .box : row == .circle ? .circle : .arrow
+                list = m.drawings.filter { $0.kind == kind }.map { let s = m.span($0); return Band(id: $0.id, row: row, from: s.from, to: s.to, symbol: kind.symbol, label: kind == .text ? $0.text : kind.rawValue, ink: Color(nsColor: $0.color.color)) }
+            }
+            var ends: [Double] = []
+            for b in list.enumerated().sorted(by: { ($0.element.from, $0.offset) < ($1.element.from, $1.offset) }).map(\.element) {
+                var b = b
+                if let n = ends.firstIndex(where: { $0 <= b.from + 0.001 }) { b.lane = top + n; ends[n] = b.to } else { b.lane = top + ends.count; ends.append(b.to) }
+                out.append(b)
+            }
+            top += ends.count
+        }
+        return out
+    }
+}
+
+/// The timeline: a row per kind of drawing, then the video with its freezes, markers and yellow trim handles.
+struct EditTimeline: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+    @State private var held: (marks: Marks, perPoint: Double)?
+    static let video = 64.0, lane = 20.0, flags = 20.0, wide = 30.0   // a freeze narrower than `wide` gets a flag
+    private let handle: CGFloat = 12
+
+    static func bandsHeight(_ item: TrimItem) -> Double { Double((Band.all(item.marks).map(\.lane).max() ?? -1) + 1) * lane }
+    static func height(_ item: TrimItem) -> Double { bandsHeight(item) + (item.extras.freezes.isEmpty ? 0 : flags) + video }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = Self.video, m = item.marks, bands = Band.all(m)
+            let top = Self.height(item) - h, from = item.viewStart, to = item.viewEnd, span = item.viewSpan
+            let px = { (p: Double) -> CGFloat in CGFloat((min(max(from, p), to) - from) / span) * w }   // things past the edges stop there
+            let x = { (t: Double) -> CGFloat in px(m.place(t)) }
+            let t = { (at: CGFloat) -> Double in m.source(from + Double(min(max(0, at), w) / w) * span) }
+            let scrub = DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { g in model.seek(t(g.location.x)) }
+            ZStack(alignment: .topLeading) {
+                Color.gray.opacity(0.001).frame(width: w, height: top + h).contentShape(Rectangle()).gesture(scrub)
+                ForEach(0..<Int(Self.bandsHeight(item) / Self.lane), id: \.self) { n in
+                    RoundedRectangle(cornerRadius: 3).fill(.gray.opacity(0.10)).frame(width: w, height: Self.lane - 2).offset(y: Double(n) * Self.lane).allowsHitTesting(false)
+                }
+                videoRow(w, h, m, x, px, t, scrub).offset(y: top)
+                ForEach(bands.filter { $0.to > from && $0.from < to }) { b in band(b, px, w, span) }
+                flags(m, px, w, span).offset(y: top - Self.flags)
+                WhiteLine(item: item, model: model, clock: model.clock, width: w, height: top + h)
+            }
+            .coordinateSpace(name: "strip")
+        }.frame(height: Self.height(item))
+    }
+
+    // MARK: Video row
+
+    private func videoRow(_ w: CGFloat, _ h: Double, _ m: Marks, _ x: @escaping (Double) -> CGFloat, _ px: @escaping (Double) -> CGFloat, _ t: @escaping (CGFloat) -> Double, _ scrub: some Gesture) -> some View {
+        ZStack(alignment: .topLeading) {
+            TimelinePictures(item: item).frame(width: w, height: h).background(SidewaysScroll(item: item)).contentShape(Rectangle()).gesture(scrub)
+            ForEach(m.freezes.filter { item.shows(m.place($0.at), m.place($0.at) + $0.seconds) }) { f in piece(f, m, px, h, w) }
+            // dim outside the range
+            Rectangle().fill(.black.opacity(0.55)).frame(width: x(item.start), height: h).allowsHitTesting(false)
+            Rectangle().fill(.black.opacity(0.55)).frame(width: max(0, w - x(item.end)), height: h).offset(x: x(item.end)).allowsHitTesting(false)
+            // selected range outline
+            ForEach([-1.5, h - 1.5], id: \.self) { y in
+                Rectangle().fill(Color.yellow).frame(width: max(0, x(item.end) - x(item.start)), height: 3).offset(x: x(item.start), y: y).allowsHitTesting(false)
+            }
+            ForEach(item.markers.filter(item.inView), id: \.self) { k in
+                Rectangle().fill(item.info(k).color.color).frame(width: 3, height: h + 10).offset(x: x(k) - 1.5, y: -5)
+                    .help("\(item.info(k).note.isEmpty ? "Marker" : item.info(k).note) at \(TimeFormat.string(k)) — click to jump, right-click to remove")
+                    .onTapGesture { model.seek(k) }
+                    .contextMenu {
+                        ForEach(MarkerColor.allCases) { c in Button(c.rawValue) { item.setInfo(k) { $0.color = c } } }
+                        Divider()
+                        Button("Remove marker") { model.removeMarker(k) }
+                    }
+            }
+            handleView.offset(x: x(item.start) - handle).opacity(item.inView(item.start) ? 1 : 0).allowsHitTesting(item.inView(item.start))
+                .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setStart(t(g.location.x)) })
+            handleView.offset(x: x(item.end)).opacity(item.inView(item.end) ? 1 : 0).allowsHitTesting(item.inView(item.end))
+                .gesture(DragGesture(coordinateSpace: .named("strip")).onChanged { g in model.setEnd(t(g.location.x)) })
+        }.frame(width: w, height: h, alignment: .topLeading)
+    }
+    private var handleView: some View {
+        RoundedRectangle(cornerRadius: 3).fill(Color.yellow).frame(width: handle, height: Self.video)
+            .overlay(Capsule().fill(.black.opacity(0.6)).frame(width: 2, height: 18))
+    }
+
+    /// A freeze in the video row, as wide as it lasts.
+    private func piece(_ f: Freeze, _ m: Marks, _ px: @escaping (Double) -> CGFloat, _ h: Double, _ w: CGFloat) -> some View {
+        let p = m.place(f.at), left = px(p), width = max(3, px(p + f.seconds) - left), roomy = width >= Self.wide, per = item.viewSpan / Double(w)
+        return ZStack {
+            Rectangle().fill(Color(red: 0.55, green: 0.83, blue: 0.96)).overlay(Rectangle().strokeBorder(Color(red: 0.16, green: 0.52, blue: 0.72), lineWidth: roomy ? 1.5 : 0))
+            if roomy {
+                VStack(spacing: 2) {
+                    Image(systemName: "snowflake").font(.system(size: 15, weight: .semibold))
+                    Text("\(f.seconds, specifier: "%.1f") s").font(.caption.bold()).monospacedDigit().lineLimit(1).fixedSize()
+                }.foregroundStyle(Color(red: 0.05, green: 0.27, blue: 0.42))
+            }
+        }
+        .frame(width: width, height: h).clipped().contentShape(Rectangle())
+        .onTapGesture { model.seek(f.at) }
+        .gesture(edit(per) { $0.moveFreeze(f.id, by: $1) } said: { "Freeze moved to \(TimeFormat.string($0.freezes.first { $0.id == f.id }?.at ?? 0))." })
+        .overlay(alignment: .trailing) {
+            if roomy, m.place(f.at) + f.seconds <= item.viewEnd + 1e-6 {
+                grip(Color(red: 0.05, green: 0.27, blue: 0.42), 30).gesture(edit(per) { $0.stretchFreeze(f.id, by: $1) } said: { String(format: "Freezes for %.1f seconds.", $0.freezes.first { $0.id == f.id }?.seconds ?? 0) })
+            }
+        }
+        .allowsHitTesting(roomy && !model.busy)
+        .help("Freezes for \(TimeFormat.string(f.seconds)) at \(TimeFormat.string(f.at)). Drag the right edge to change how long, or the middle to move it")
+        .offset(x: left)
+    }
+
+    // MARK: Bands
+
+    private func band(_ b: Band, _ px: (Double) -> CGFloat, _ w: CGFloat, _ span: Double) -> some View {
+        let left = px(b.from), width = max(18, px(b.to) - left), per = span / Double(w), snap = per * 6, drawing = b.row != .voice
+        let chosen = model.selectedDrawing == b.id, ends = drawing && b.to <= item.viewEnd + 1e-6
+        return HStack(spacing: 4) {
+            Image(systemName: b.symbol).font(.system(size: 10, weight: .bold)).frame(width: 12)
+            if width > 44 {
+                if let ink = b.ink { Circle().fill(ink).overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1)).frame(width: 8, height: 8) }
+                Text(b.label).font(.caption).lineLimit(1).truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.black.opacity(0.8)).padding(.leading, 3).padding(.trailing, width > 44 ? 8 : 0)
+        .frame(width: width, height: Self.lane - 2, alignment: .leading).clipped()
+        .background(Band.color(b.row), in: RoundedRectangle(cornerRadius: 3))
+        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(chosen ? Color.white : .black.opacity(0.35), lineWidth: chosen ? 2 : 1))
+        .contentShape(Rectangle())
+        .onTapGesture { choose(b) }
+        .gesture(edit(per) { m, p in if drawing { m.moveDrawing(b.id, by: p, snap: snap) } else { m.moveVoice(b.id, by: p) } } said: { said($0, b) })
+        .overlay(alignment: .trailing) {
+            if ends, width > 30 { grip(.black.opacity(0.55), 10).gesture(edit(per) { $0.stretchDrawing(b.id, by: $1, snap: snap) } said: { said($0, b) }) }
+        }
+        .allowsHitTesting(!model.busy)
+        .help(drawing ? "\(b.label). Click to select, drag to move it, or drag its right end to change how long it shows" : "Voiceover \(b.label). Drag to move it")
+        .offset(x: min(left, w - 18), y: Double(b.lane) * Self.lane)
+    }
+    private func choose(_ b: Band) {
+        if let d = item.drawings.first(where: { $0.id == b.id }) { model.selectedDrawing = d.id; model.seek(d.start) }
+        else if let v = item.extras.voices.first(where: { $0.id == b.id }) { model.seek(v.start) }
+    }
+    private func said(_ m: Marks, _ b: Band) -> String {
+        if let v = m.extras.voices.first(where: { $0.id == b.id }) { return "Voiceover starts at \(TimeFormat.string(v.start))." }
+        guard let d = m.drawings.first(where: { $0.id == b.id }) else { return "" }
+        let s = m.span(d)
+        return "\(d.kind.rawValue) shows at \(TimeFormat.string(d.start)) " + (d.isHeld ? "while the picture is frozen" : "for") + String(format: d.isHeld ? " (%.1f seconds)." : " %.1f seconds.", s.to - s.from)
+    }
+
+    private func grip(_ color: Color, _ tall: Double) -> some View {
+        Capsule().fill(color).frame(width: 2.5, height: tall).frame(width: 9).frame(maxHeight: .infinity).contentShape(Rectangle())
+            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+    }
+    /// Every step of a drag starts from how things were, so nothing adds up, and one ⌘Z undoes the whole drag.
+    private func edit(_ per: Double, _ change: @escaping (inout Marks, Double) -> Void, said: @escaping (Marks) -> String) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named("strip")).onChanged { g in
+            if held == nil { model.stopPlayback(); held = (item.marks, per) }
+            guard let held else { return }
+            var m = held.marks; change(&m, Double(g.translation.width) * held.perPoint)
+            if m.drawings != item.drawings { item.drawings = m.drawings }
+            if m.extras != item.extras { item.extras = m.extras }
+            model.status = said(m)
+        }.onEnded { _ in
+            if let held, held.marks != item.marks { model.remember(held.marks); item.lookAt(item.viewStart) }
+            held = nil
+        }
+    }
+
+    // MARK: Flags
+
+    struct Flag: Identifiable { var id: UUID, freezes: [Freeze], x: CGFloat; var width: CGFloat { freezes.count == 1 ? 64 : 82 } }
+    /// Freezes too narrow to grab, those close together as one.
+    static func flags(_ m: Marks, _ item: TrimItem, _ w: CGFloat) -> [Flag] {
+        var out: [Flag] = []
+        for f in m.freezes where item.shows(m.place(f.at)) && f.seconds / item.viewSpan * Double(w) < wide {
+            let x = CGFloat((m.place(f.at) - item.viewStart) / item.viewSpan) * w
+            if let last = out.last, x < last.x + last.width + 4 { out[out.count - 1].freezes.append(f) } else { out.append(Flag(id: f.id, freezes: [f], x: x)) }
+        }
+        return out
+    }
+    private func flags(_ m: Marks, _ px: @escaping (Double) -> CGFloat, _ w: CGFloat, _ span: Double) -> some View {
+        ForEach(Self.flags(m, item, w)) { f in
+            Button { item.zoomIn(on: f.freezes, width: Double(w)); model.seek(f.freezes[0].at) } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "snowflake").font(.system(size: 10, weight: .bold))
+                    Text(f.freezes.count == 1 ? "Freeze" : "\(f.freezes.count) freezes").font(.caption2.bold()).lineLimit(1)
+                }.foregroundStyle(Color(red: 0.05, green: 0.27, blue: 0.42)).frame(width: f.width, height: 17).background(Color(red: 0.55, green: 0.83, blue: 0.96), in: RoundedRectangle(cornerRadius: 3))
+            }.buttonStyle(.plain).help("Click to zoom in, where you can drag \(f.freezes.count == 1 ? "this freeze" : "these freezes")")
+                .offset(x: min(f.x, w - f.width), y: 1)
+        }
+    }
+}
+
+/// Where the video is now. The timeline turns the page for it while playing.
+private struct WhiteLine: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+    @ObservedObject var clock: PlayClock
+    let width: CGFloat, height: Double
+    var body: some View {
+        let p = model.position
+        Rectangle().fill(.white).frame(width: 2, height: height + 6).shadow(color: .black.opacity(0.5), radius: 1)
+            .offset(x: CGFloat((p - item.viewStart) / item.viewSpan) * width - 1, y: -3).opacity(item.shows(p) ? 1 : 0).allowsHitTesting(false)
+            .onChange(of: p) { old, new in item.follow(from: old, to: new, playing: model.isPlaying || model.frozen != nil) }
+    }
+}
+
+/// Zoom, drawing tools and Freeze, right above the timeline.
+struct TimelineTools: View {
+    @ObservedObject var item: TrimItem
+    @ObservedObject var model: TrimModel
+    var body: some View {
+        ViewThatFits(in: .horizontal) { row(names: true); row(names: false) }.controlSize(.small).disabled(item.duration == 0)
+    }
+    private func row(names: Bool) -> some View {
+        HStack(spacing: 6) {
+            TimelineZoomButtons(item: item, model: model)
+            Divider().frame(height: 16)
+            DrawingTools(item: item, model: model, names: names)
+            FreezeMenu(model: model).disabled(model.busy)
+            Spacer(minLength: 0)
+        }
+    }
+}

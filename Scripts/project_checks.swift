@@ -46,6 +46,8 @@ import AppKit
             old.items[0].drawings = [Drawing(kind: .box, x1: 0, y1: 0, x2: 1, y2: 1, start: 2, end: 5, color: .red, size: .small), Drawing(kind: .box, x1: 0, y1: 0, x2: 1, y2: 1, start: 6, end: 9, color: .red, size: .small)]
             old.items[0].extras.freezes = [Freeze(at: 2, seconds: 3, auto: true)]; let f = dir.appendingPathComponent("Old.videoboss"); try! old.writeCopy(to: f)
             let now = try! String(contentsOf: f, encoding: .utf8); try! now.replacingOccurrences(of: "Video Boss \(AppInfo.version)", with: "Video Boss 0.24.0").write(to: f, atomically: true, encoding: .utf8)
+            let off = dir.appendingPathComponent("Off.videoboss"); old.items[0].drawings[0].start = 2.01; old.items[0].drawings[0].end = 2.03; try! old.writeCopy(to: off)
+            let (q, _) = await fresh(off); check("one saved just off its frozen frame is put back on it", q.items[0].drawings[0].start == 2 && q.items[0].drawings[0].isHeld, q.items[0].drawings[0].start)
             let (o, _) = await fresh(f); check("old drawings end with their freeze now, others stay", o.items[0].drawings.map(\.isHeld) == [true, false], o.items[0].drawings.map(\.end))
         }
         let junk = file.deletingLastPathComponent().appendingPathComponent("junk.videoboss")

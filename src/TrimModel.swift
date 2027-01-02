@@ -36,6 +36,12 @@ final class TrimItem: ObservableObject, Identifiable {
 }
 
 @MainActor
+final class PlayClock: ObservableObject {
+    @Published var playhead = 0.0
+    @Published var frozenFor = 0.0
+}
+
+@MainActor
 final class TrimModel: ObservableObject {
     @Published var items: [TrimItem] = []
     @Published var selectedID: UUID?
@@ -45,6 +51,8 @@ final class TrimModel: ObservableObject {
     @Published var drawingSize = Drawing.Size.medium
     @Published var selectedDrawing: UUID?
     @Published var frozen: UUID?         // the freeze being shown while playing
+    var frozenFor: Double { get { clock.frozenFor } set { clock.frozenFor = newValue } }   // and for how long already
+    var thawed: UUID?                    // the one that just ended, until something else is shown
     @Published var recording = false
     @Published var gifSide = 480
     @Published var mp3Rate = 192
@@ -54,7 +62,9 @@ final class TrimModel: ObservableObject {
     var captioner: TranscriptModel?
     @Published var typeInto: UUID?       // a text that was just placed, ready for its words
     var savedEdits: [ProjectFile.Video] = []
-    @Published var playhead: Double = 0
+    /// Kept apart because it changes 20 times a second: only what shows the time follows it, not the whole window.
+    let clock = PlayClock()
+    var playhead: Double { get { clock.playhead } set { clock.playhead = newValue } }
     @Published var isPlaying = false
     @Published var speed: Float = 0      // below zero plays backward
     @Published var busy = false

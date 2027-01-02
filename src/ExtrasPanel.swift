@@ -1,10 +1,21 @@
 import SwiftUI
 
-/// Freezes, voiceovers and captions: the buttons, and a row for each one.
+struct FreezeMenu: View {
+    @ObservedObject var model: TrimModel
+    @AppStorage("drawFreeze") private var drawFreeze = 3.0
+    var body: some View {
+        Menu("Freeze") { ForEach([1.0, 2, 3, 5, 10], id: \.self) { s in Button("\(Int(s)) second\(s == 1 ? "" : "s")") { model.addFreeze(s) } }
+            Divider()
+            Picker("When I draw", selection: $drawFreeze) { Text("Don't freeze").tag(0.0); ForEach([1.0, 2, 3, 5, 10], id: \.self) { s in Text("Freeze for \(Int(s)) second\(s == 1 ? "" : "s")").tag(s) } }.pickerStyle(.menu)
+        } primaryAction: { model.addFreeze(3) }
+            .fixedSize().help("Holds the frame on screen for 3 seconds. Click the arrow for another length, or to change what drawing does")
+    }
+}
+
+/// Voiceovers and captions: the buttons, and a row for each one and each freeze.
 struct ExtrasPanel: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
-    @AppStorage("drawFreeze") private var drawFreeze = 3.0
     @FocusState private var typing: UUID?
     private var e: Extras { item.extras }
 
@@ -12,11 +23,6 @@ struct ExtrasPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text("Add").foregroundStyle(.secondary)
-                Menu("Freeze") { ForEach([1.0, 2, 3, 5, 10], id: \.self) { s in Button("\(Int(s)) second\(s == 1 ? "" : "s")") { model.addFreeze(s) } }
-                    Divider()
-                    Picker("When I draw", selection: $drawFreeze) { Text("Don't freeze").tag(0.0); ForEach([1.0, 2, 3, 5, 10], id: \.self) { s in Text("Freeze for \(Int(s)) second\(s == 1 ? "" : "s")").tag(s) } }.pickerStyle(.menu)
-                } primaryAction: { model.addFreeze(3) }
-                    .fixedSize().help("Holds the frame on screen for 3 seconds. Click the arrow for another length, or to change what drawing does")
                 Button { if model.recording { model.live?.stopRecording() } else { Task { await model.live?.record() } } } label: {
                     Label(model.recording ? "Stop recording" : "Record voice", systemImage: model.recording ? "stop.fill" : "mic").foregroundStyle(model.recording ? .red : .primary)
                 }.help("Plays the video from the frame on screen while you talk. Click again to stop")
@@ -40,7 +46,7 @@ struct ExtrasPanel: View {
             }
             ForEach(e.voices) { v in
                 row("mic", .purple, selected: false, jump: v.start, remove: { model.change { $0.voices.removeAll { $0.id == v.id } } }) {
-                    TimeBox(value: v.start) { t in model.change { x in if let i = x.voices.firstIndex(where: { $0.id == v.id }) { x.voices[i].start = min(max(0, t), item.duration) } } }.help("When it starts")
+                    TimeBox(value: v.start) { t in var m = item.marks; m.moveVoice(v.id, toPlace: m.place(min(max(0, t), item.duration))); model.change { $0 = m.extras } }.help("When it starts")
                     Text("\(v.url.lastPathComponent) · \(TimeFormat.string(v.length))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(v.path)
                     Spacer(minLength: 0)
                 }
@@ -64,14 +70,14 @@ struct ExtrasPanel: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(e.captions) { c in
-                        row("captions.bubble", .secondary, selected: model.playhead >= c.start && model.playhead < c.end, jump: c.start, remove: { model.change { $0.captions.removeAll { $0.id == c.id } } }) {
+                        row("captions.bubble", .secondary, selected: false, jump: c.start, remove: { model.change { $0.captions.removeAll { $0.id == c.id } } }) {
                             TimeBox(value: c.start) { t in edit(c.id) { $0.start = min(max(0, t), $0.end - 0.1) } }
                             Text("–")
                             TimeBox(value: c.end) { t in edit(c.id) { $0.end = max(min(item.duration, t), $0.start + 0.1) } }
                             TextField("Caption", text: Binding(get: { item.extras.captions.first { $0.id == c.id }?.text ?? "" }, set: { v in
                                 if let i = item.extras.captions.firstIndex(where: { $0.id == c.id }) { item.extras.captions[i].text = v }
                             })).textFieldStyle(.roundedBorder).controlSize(.small).focused($typing, equals: c.id).onSubmit { NSApp.keyWindow?.makeFirstResponder(nil) }
-                        }
+                        }.background(NowShowing(clock: model.clock, from: c.start, to: c.end))
                     }
                 }.padding(.trailing, 6)
             }.frame(height: min(Double(e.captions.count), 4.5) * 26)
@@ -86,6 +92,12 @@ struct ExtrasPanel: View {
             Button(action: remove) { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Remove")
         }.frame(height: 26).padding(.leading, 4).background(selected ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
     }
+}
+
+private struct NowShowing: View {
+    @ObservedObject var clock: PlayClock
+    let from: Double, to: Double
+    var body: some View { RoundedRectangle(cornerRadius: 5).fill(clock.playhead >= from && clock.playhead < to ? Color.accentColor.opacity(0.15) : .clear) }
 }
 
 struct MoreFilesPanel: View {

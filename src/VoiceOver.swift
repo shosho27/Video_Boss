@@ -56,20 +56,25 @@ final class LiveExtras: NSObject {
 
     private func hold(_ f: Freeze) {
         guard let model, model.frozen == nil else { return }
-        model.frozen = f.id; model.player.pause()
+        model.frozenFor = 0; model.frozen = f.id; model.player.pause()
         model.player.seek(to: CMTime(seconds: f.at, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero); model.playhead = f.at
         startVoicesIfNeeded()
         thaw = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(f.seconds * 1e9))
+            let began = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                let left = f.seconds - (ProcessInfo.processInfo.systemUptime - began); guard left > 0 else { break }
+                self?.model?.frozenFor = f.seconds - left
+                try? await Task.sleep(nanoseconds: UInt64(min(0.05, left) * 1e9))
+            }
             guard !Task.isCancelled, let self, let model = self.model, model.frozen == f.id else { return }
-            self.passed = f.id; model.frozen = nil; self.thaw = nil
+            self.passed = f.id; model.thawed = f.id; model.frozen = nil; self.thaw = nil
             model.player.play()
         }
     }
     /// Ends a freeze without playing on.
     func stop() {
         guard let model else { return }
-        thaw?.cancel(); thaw = nil; passed = nil
+        thaw?.cancel(); thaw = nil; passed = nil; model.thawed = nil
         let held = model.frozen != nil; model.frozen = nil
         if held { stopVoices(); if recorder != nil { stopRecording() } }
     }
@@ -146,8 +151,7 @@ extension TrimModel {
         let at = max(0, min(playhead, item.duration - 0.05))
         if let i = item.extras.freezes.firstIndex(where: { abs($0.at - at) < 0.02 }) { change { $0.freezes[i].seconds = seconds } }
         else { change { $0.freezes.append(Freeze(at: at, seconds: seconds)); $0.freezes.sort { $0.at < $1.at } } }
-        // Drawings already on this frame, with the usual length, now go with it too.
-        for i in item.drawings.indices where abs(item.drawings[i].start - at) < 0.02 && abs(item.drawings[i].end - item.drawings[i].start - Drawing.lasting) < 0.01 { item.drawings[i].end = item.drawings[i].start + Drawing.held }
+        var m = item.marks; m.hold(at: at); item.drawings = m.drawings
         status = "The picture freezes at \(TimeFormat.string(at)) for \(TimeFormat.string(seconds)). Draw here to explain it."
     }
 

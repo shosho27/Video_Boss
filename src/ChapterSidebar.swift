@@ -4,6 +4,7 @@ import SwiftUI
 struct ChapterSidebar: View {
     @ObservedObject var item: TrimItem
     @ObservedObject var model: TrimModel
+    @ObservedObject var clock: PlayClock
 
     struct Row: Identifiable, Equatable { let time: Double, title: String, color: MarkerColor?, used: Bool; var id: Double { color == nil ? -1 : time } }
 

@@ -32,3 +32,4 @@ whole Android app. Update this file whenever a feature is confirmed on either si
 - [ ] Mac 0.22.0, not on Android: freeze frames, voiceovers, captions in the picture, GIF, MP3 and contact sheets.
 - [ ] Mac 0.23.0, not on Android: chapter list with notes, recent projects. (The ↑ ↓ marker keys need a keyboard.)
 - [ ] Mac 0.24.0, not on Android: timeline zoom.
+- [ ] Mac 0.26.0, not on Android: timeline rows for drawings and voiceovers, freezes as draggable pieces, freeze flags.
