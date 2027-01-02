@@ -11,7 +11,7 @@ One Export box with presets instead of Compress MP4, asked for by Shane.
 - Fixed: a video with chapters wasn't web optimized, because adding chapters moved its index to the end. Every MP4 now starts playing online before it has loaded, chapters or not.
 - MCP: `compress` takes `preset` and `passes`; `target_mb` and `quality` work as before.
 - HandBrake's presets were the example; the settings and code are our own.
-- New `Scripts/ui_checks.sh export` saves with every preset and reads the files back. All 22 check suites pass; two that time playback missed once while the Mac was busy encoding 4K, and passed every time without it. Not tested: a whole two-hour game, importing the ProRes files in Premiere, and real uploads. Not yet seen by Shane.
+- New `Scripts/ui_checks.sh export` saves with every preset and reads the files back. All 22 check suites pass; two that time playback missed once while the Mac was busy encoding 4K, and passed every time without it. Not tested: a whole two-hour game, importing the ProRes files in Premiere, and real uploads. Shane confirmed the Export box on 2027-01-02 ("Looks good").
 
 ## 0.30.1 - 2027-01-02 (not released)
 Two things Shane ran into on the timeline.
